@@ -440,6 +440,8 @@ pub async fn unattended(
     on_startup_finished: impl Fn() + Send + 'static,
 ) {
     super::apply_capture_settings(&config);
+    #[cfg(windows)]
+    maa.watch_uid_mask(&config);
     let runner = Runner {
         config: config.clone(),
         maa,
