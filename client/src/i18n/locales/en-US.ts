@@ -2872,10 +2872,10 @@ export default {
     rowsN: '{{n}} Rows',
     colsN: '{{n}} Cols',
     clearGarden: 'Clear Flowers',
-    cellBlockedTooltip: '{{name}}: No empty tile in its 3×3 neighborhood (8 surrounding tiles); cannot trigger breeding!',
+    cellBlockedTooltip: '{{name}} has no empty tile sharing an edge. Other plants can still pair with it.',
     cellActiveTooltip: '{{name}}: {{target}} target checks{{byproduct}}',
     cellByproductSuffix: ' · {{count}} byproduct checks',
-    emptyCellTooltip: 'Empty tile (provides budding space for surrounding 3×3 flowers)',
+    emptyCellTooltip: 'Plants sharing an edge with this tile can produce a bud here.',
     obstacleCellTooltip: 'Obstacle (river/cliff/building/path: cannot plant or spawn buds; right-click to clear)',
     blockedBadge: 'Blocked',
     emptyBadge: 'Empty',
@@ -2942,7 +2942,7 @@ export default {
       'Note: adjacent same-color parents can produce "{{colors}}". Avoided automatically on ties; check above to forbid strictly.',
     probPanelTitle: 'Next-Day Target Yield Estimate & Distribution (Reference)',
     probDisclaimer:
-      'Note: Base per-check breeding probability is resolved server-side and is not published in client files, so exact expected yields cannot be guaranteed. Estimates below combine official watering bonuses with slot-collision math to compare crowding and distribution trends.',
+      'The calculator pairs plants in all eight directions. Buds need an empty tile directly above, below, left or right. Yield estimates account for the reference success rate, watering bonuses and competition for space. Actual results may vary.',
     baseRateLabel: 'Base Check Rate (Ref)',
     effectiveRateLabel: 'Boosted Ref Rate',
     expectedDailyYield: 'Expected Daily Yield',
@@ -2959,7 +2959,7 @@ export default {
       'Solves for open grass or custom irregular terrain with parent counts, byproduct avoidance, slot collisions, and compact footprint.',
     generate: 'Select',
     blockedWarning:
-      '{{count}} flower(s) have no empty tile in their 8-tile (3×3) neighborhood and will not breed today.',
+      'Blocked plants ({{count}}) have no empty tile sharing an edge. They get zero checks of their own. Other plants can still pair with them.',
     collectionTitle: 'Flower Catalog Collection Progress',
     collectionDesc:
       'Check off colors you already own to automatically see which new hybrids you can breed next.',
