@@ -231,7 +231,6 @@ export function DataPrivacySection() {
               type="button"
               onClick={handleExportLogs}
               disabled={exportModal.show && exportModal.status === 'exporting'}
-              title={t('debug.exportLogs')}
               className="mp-btn mp-btn-sm disabled:opacity-45 disabled:cursor-not-allowed"
             >
               {t('debug.exportLogs')}
@@ -240,7 +239,7 @@ export function DataPrivacySection() {
               type="button"
               onClick={() => setConfirmClearLogs(true)}
               disabled={clearingLogs || logsInUse}
-              title={logsInUse ? t('debug.clearLogFilesBusy') : t('debug.clearLogFiles')}
+              data-mp-tooltip={logsInUse ? t('debug.clearLogFilesBusy') : t('debug.clearLogFiles')}
               className="mp-btn mp-btn-sm mp-btn-ghost text-error hover:text-error disabled:opacity-45"
             >
               {t('debug.clearLogFiles')}
@@ -273,7 +272,7 @@ export function DataPrivacySection() {
                 type="button"
                 onClick={() => setConfirmClearCache(true)}
                 disabled={clearingCache || cacheInUse}
-                title={cacheInUse ? t('debug.clearCacheBusy') : t('debug.clearCache')}
+                data-mp-tooltip={cacheInUse ? t('debug.clearCacheBusy') : t('debug.clearCache')}
                 className="mp-btn mp-btn-sm disabled:opacity-45"
               >
                 {t('debug.clearCache')}
@@ -331,7 +330,7 @@ export function DataPrivacySection() {
                 value={String(logRetentionDays)}
                 ariaLabel={t('debug.logRetention')}
                 className="min-w-[140px]"
-                triggerClassName="!h-8 text-xs"
+                triggerClassName="mp-control-sm"
                 minMenuWidth={160}
                 onChange={(val) => {
                   const days = Number(val);
