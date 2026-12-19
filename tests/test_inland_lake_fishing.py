@@ -30,7 +30,7 @@ from maapetit.agent.coastal_vision import (
     aim_and_cast_reticle,
 )
 from maapetit.agent.daily.runtime import FULL_ROI, OCRHit, PopupCooldowns
-from maapetit.agent.fishing_shared import CastCaught, CastEscaped, StaminaReady
+from maapetit.agent.fishing_shared import CastCaught, CastEscaped, CastMiss, StaminaReady
 from maapetit.agent.fishing_stats import VALID_MODES, FishingSessionTracker
 from maapetit.agent.fishing_stop import parse_fishing_stop_policy
 from maapetit.agent.fishing_vision import (
@@ -483,6 +483,143 @@ class InlandFishingVisionTests(unittest.TestCase):
 
         shifted = shift_skip_zones([(350.0, 300.0, 100.0), (200.0, 200.0, 10.0)], shift_dx=10.0, shift_dy=80.0, now=50.0)
         self.assertEqual(shifted, [(360.0, 380.0, 100.0)])
+
+    def test_filter_castable_uses_reach_envelope_and_pond_water(self) -> None:
+        normal_left = FishShadow(
+            cx=350.0, cy=340.0, area_px=900, peak_contrast=62.0,
+            box=(320, 320, 60, 40), dist_to_player=300.0, is_gold=False, source="ai_fish",
+        )
+        far_above = FishShadow(
+            cx=640.0, cy=200.0, area_px=900, peak_contrast=62.0,
+            box=(610, 180, 60, 40), dist_to_player=450.0, is_gold=False, source="ai_fish",
+        )
+        water = np.full((720, 1280), 255, dtype=np.uint8)
+        self.assertEqual(
+            filter_castable_inland_fishes([normal_left], water_mask=water),
+            [normal_left],
+        )
+        self.assertEqual(
+            filter_castable_inland_fishes([far_above], water_mask=water),
+            [],
+        )
+        sparse = np.zeros((720, 1280), dtype=np.uint8)
+        self.assertEqual(
+            filter_castable_inland_fishes([normal_left], water_mask=sparse),
+            [],
+        )
+
+    def test_confirm_inland_fish_passes_confirmation_mask_and_bank_awareness(self) -> None:
+        from ._fishing_fakes import FakeRuntime
+
+        fish = FishShadow(
+            cx=350.0, cy=340.0, area_px=900, peak_contrast=62.0,
+            box=(320, 320, 60, 40), dist_to_player=300.0, is_gold=False, source="ai_fish",
+        )
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        water = np.full((720, 1280), 255, dtype=np.uint8)
+
+        def segment(_frame):
+            return InlandSegResult(
+                white_line_mask=water * 0,
+                water_mask=water,
+                white_line_px=0,
+                water_px=water.size,
+            )
+
+        def sparse_segment(_frame):
+            sparse = np.zeros((720, 1280), dtype=np.uint8)
+            return InlandSegResult(
+                white_line_mask=sparse,
+                water_mask=sparse,
+                white_line_px=0,
+                water_px=2000,
+            )
+
+        def confirm(segment_frame, *, bank_aware: bool = False):
+            return ilf._confirm_inland_fish(
+                FakeRuntime(frames=[frame]),
+                fish,
+                lambda _frame: [fish],
+                target_quality="all",
+                skip_zones=[],
+                segment_frame=segment_frame,
+                bank_aware=bank_aware,
+            )
+
+        with patch(
+            "maapetit.agent.inland_fishing_vision.is_fish_separated_by_land_barrier",
+            return_value=False,
+        ):
+            accepted = confirm(segment)
+            rejected_water = confirm(sparse_segment)
+        self.assertIsNotNone(accepted)
+        self.assertEqual(accepted[0], fish)
+        self.assertIsNone(rejected_water)
+
+        with patch(
+            "maapetit.agent.inland_fishing_vision.is_fish_separated_by_land_barrier",
+            side_effect=lambda _fish, _mask, *, bank_aware=False: bank_aware,
+        ):
+            rejected_bank = confirm(segment, bank_aware=True)
+        self.assertIsNone(rejected_bank)
+
+    def test_confirm_inland_fish_reuses_confirmation_mask_in_water_aware_detector(self) -> None:
+        from ._fishing_fakes import FakeRuntime
+
+        fish = FishShadow(
+            cx=350.0, cy=340.0, area_px=900, peak_contrast=62.0,
+            box=(320, 320, 60, 40), dist_to_player=300.0, is_gold=False, source="ai_fish",
+        )
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        water = np.full((720, 1280), 255, dtype=np.uint8)
+        mask_calls: list[object] = []
+        plain_calls: list[object] = []
+
+        def segment(_frame):
+            return InlandSegResult(
+                white_line_mask=water * 0,
+                water_mask=water,
+                white_line_px=0,
+                water_px=water.size,
+            )
+
+        def detect_with_water(_frame, water_mask):
+            mask_calls.append(water_mask)
+            return [fish]
+
+        def detect_plain(_frame):
+            plain_calls.append(_frame)
+            return [fish]
+
+        with patch(
+            "maapetit.agent.inland_fishing_vision.is_fish_separated_by_land_barrier",
+            return_value=False,
+        ):
+            accepted = ilf._confirm_inland_fish(
+                FakeRuntime(frames=[frame]),
+                fish,
+                detect_plain,
+                target_quality="all",
+                skip_zones=[],
+                segment_frame=segment,
+                detect_fish_with_water=detect_with_water,
+            )
+            no_mask = ilf._confirm_inland_fish(
+                FakeRuntime(frames=[frame]),
+                fish,
+                detect_plain,
+                target_quality="all",
+                skip_zones=[],
+                segment_frame=lambda _frame: None,
+                detect_fish_with_water=detect_with_water,
+            )
+        self.assertIsNotNone(accepted)
+        self.assertIsNotNone(no_mask)
+        self.assertIs(accepted[0], fish)
+        self.assertIs(no_mask[0], fish)
+        self.assertEqual(len(mask_calls), 1)
+        self.assertIs(mask_calls[0], water)
+        self.assertEqual(len(plain_calls), 1)
 
     def test_bottom_to_top_fish_ordering_and_lateral_shore_approach(self) -> None:
         ahead_fish = FishShadow(
@@ -1686,6 +1823,49 @@ class InlandLakeFishingLoopTests(unittest.TestCase):
                 self.assertLess(world.wx, 1)
                 patrol.close(world)
 
+    def test_confirmed_session_passes_bank_aware_to_both_approach_flows(self) -> None:
+        fish = FishShadow(
+            cx=350.0, cy=340.0, area_px=900, peak_contrast=62.0,
+            box=(320, 320, 60, 40), dist_to_player=300.0, is_gold=False, source="ai_fish",
+        )
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        for bank_side, approach_name in (
+            (0, "_approach_shore_airwall"),
+            (1, "_approach_water_bank_side"),
+        ):
+            with self.subTest(bank_side=bank_side):
+                world = _VirtualTileWorld(
+                    {(0, y): "path" for y in range(0, -6, -1)}, start_xy=(0, -2),
+                    axe_equipped=True, route_style="line",
+                )
+                approach = ilf._ShoreApproachResult(fish, frame, ("right",), 1, 40.0, 0.0, True)
+                patrol = ilf._ContinuousLinePatrol()
+                with (
+                    patch.object(ilf, approach_name, return_value=approach) as approach_fn,
+                    patch.object(ilf, "is_fish_separated_by_land_barrier", return_value=False),
+                    patch.object(
+                        ilf, "_fish_confirmed_target", return_value=ilf._FishAttemptOutcome("stop")
+                    ),
+                ):
+                    result = ilf._run_confirmed_school_session(
+                        world, world, patrol, initial_target=fish, initial_frame=frame, water_mask=None,
+                        approach_shore=bank_side == 0, water_bank_side=bank_side,
+                        segment_frame=lambda _: None, plan_frame=plan_white_line_contour_2d,
+                        detect_fish=lambda _: [], detect_fish_with_water=lambda *_: [],
+                        c_vision=None, f_vision=None, detector=None, fd_vision=None,
+                        adaptive_tracker=None, net_guard=None, tracker=None,
+                        stop_ctrl=SimpleNamespace(check=lambda _: None, timed_stop=lambda: None),
+                        harvest_counts=None, counters=ilf._SessionCounters(), skip_zones=[],
+                        target_quality="all", verify_fish_before_release=True,
+                        predictive_lead=False, direct_first_move=False,
+                        bite_timeout=20, reel_timeout=12, auto_eat=False, record_harvest=False,
+                        footprints_vision=None, footprints_state=None,
+                        cast_strategy_key="adaptive_flick",
+                    )
+                    patrol.close(world)
+                self.assertIs(approach_fn.call_args.kwargs["bank_aware"], True)
+                self.assertEqual(result[0], "stop")
+
     def test_range_retry_reuses_white_line_and_shore_approach(self) -> None:
         world = _VirtualTileWorld(
             {(0, y): "path" for y in range(0, -8, -1)}, start_xy=(0.0, -1.0),
@@ -1924,6 +2104,160 @@ class InlandLakeFishingLoopTests(unittest.TestCase):
                 self.assertEqual(capture.call_count, 2)
                 self.assertEqual(len(runtime.sleeps), 1)
                 self.assertAlmostEqual(runtime.sleeps[0], delay)
+
+    def test_school_session_confirmations_share_segmentation_with_water_detector(self) -> None:
+        from ._fishing_fakes import FakeRuntime
+
+        fish = FishShadow(
+            cx=380, cy=330, area_px=900, peak_contrast=75, box=(350, 310, 60, 40),
+            dist_to_player=275, is_gold=False, source="ai_fish",
+        )
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        water = np.full((720, 1280), 255, dtype=np.uint8)
+        segment_frames: list[object] = []
+        escape_masks: list[object] = []
+        confirm_masks: list[object] = []
+        plain_frames: list[object] = []
+
+        def segment(img):
+            segment_frames.append(img)
+            return InlandSegResult(
+                white_line_mask=water * 0,
+                water_mask=water,
+                white_line_px=0,
+                water_px=water.size,
+            )
+
+        def detect_fish_with_water(_img, water_mask):
+            escape_masks.append(water_mask)
+            return [fish]
+
+        def detect_patrol_fish_with_water(_img, water_mask):
+            confirm_masks.append(water_mask)
+            return [fish]
+
+        def detect_plain(img):
+            plain_frames.append(img)
+            segment(img)  # Simulate the default detector segmenting the frame internally.
+            return [fish]
+
+        runtime = FakeRuntime(frames=[frame])
+        with (
+            patch.object(ilf, "MAX_CHAINED_SCHOOL_CATCHES", 2),
+            patch.object(
+                ilf,
+                "_fish_confirmed_target",
+                side_effect=[
+                    ilf._FishAttemptOutcome("cancelled", cancel_reason="on_target_miss"),
+                    ilf._FishAttemptOutcome("caught"),
+                    ilf._FishAttemptOutcome("caught"),
+                ],
+            ) as cast,
+        ):
+            ilf._run_confirmed_school_session(
+                runtime, None, SimpleNamespace(restore_pitch_quick=lambda *_: None),
+                initial_target=fish, initial_frame=runtime.frames[0], water_mask=None, approach_shore=False,
+                segment_frame=segment, plan_frame=None, detect_fish=detect_plain,
+                detect_fish_with_water=detect_fish_with_water,
+                detect_patrol_fish_with_water=detect_patrol_fish_with_water,
+                c_vision=None, f_vision=None, detector=None, fd_vision=None,
+                adaptive_tracker=None, stop_ctrl=SimpleNamespace(check=lambda _: None, timed_stop=lambda: None),
+                net_guard=None, tracker=None, harvest_counts=None, counters=ilf._SessionCounters(), skip_zones=[],
+                target_quality="all", verify_fish_before_release=True, predictive_lead=False, direct_first_move=False,
+                bite_timeout=20, reel_timeout=12, auto_eat=False, record_harvest=False,
+                footprints_vision=None, footprints_state=None,
+            )
+        self.assertEqual(cast.call_count, 3)
+        self.assertEqual(plain_frames, [])
+        self.assertEqual(len(segment_frames), 4)
+        self.assertEqual(len(confirm_masks), 2)
+        self.assertTrue(all(mask is water for mask in confirm_masks))
+        self.assertEqual(len(escape_masks), 2)
+        self.assertTrue(all(mask is water for mask in escape_masks))
+
+    def test_confirmed_target_retry_candidates_pass_water_mask_and_bank_awareness(self) -> None:
+        from ._fishing_fakes import FakeRuntime
+
+        fish = FishShadow(
+            cx=350.0, cy=340.0, area_px=900, peak_contrast=62.0,
+            box=(320, 320, 60, 40), dist_to_player=300.0, is_gold=False, source="ai_fish",
+        )
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        water = np.full((720, 1280), 255, dtype=np.uint8)
+        segment_calls: list[object] = []
+        seen_masks: list[object] = []
+        retry_results: list[list[FishShadow]] = []
+
+        def segment(_frame):
+            segment_calls.append(_frame)
+            return InlandSegResult(
+                white_line_mask=water * 0,
+                water_mask=water,
+                white_line_px=0,
+                water_px=water.size,
+            )
+
+        def detect_retry(_frame, mask):
+            seen_masks.append(mask)
+            return [fish]
+
+        def aim(*_args, **_kwargs):
+            return AimResult("hit_cast", frame, drop_xy=(int(fish.cx), int(fish.cy)))
+
+        def retry(_runtime, _target, candidates, **_kwargs):
+            retry_results.append(candidates(frame))
+            return None
+
+        stats = SimpleNamespace(
+            try_detect_account=lambda *a, **k: None,
+            sync=lambda *a, **k: None,
+            flush=lambda *a, **k: None,
+        )
+        runtime = FakeRuntime(frames=[frame])
+        with (
+            patch.object(ilf, "aim_and_cast_reticle", side_effect=aim),
+            patch.object(ilf, "finish_cast_and_reel", return_value=CastMiss(frame=frame)),
+            patch.object(ilf, "reacquire_nearby_fish", side_effect=retry),
+            patch(
+                "maapetit.agent.inland_fishing_vision.is_fish_separated_by_land_barrier",
+                side_effect=lambda _fish, _mask, *, bank_aware=False: bank_aware,
+            ),
+        ):
+            result = ilf._fish_confirmed_target(
+                runtime,
+                None,
+                SimpleNamespace(reticle_ready=False),
+                None,
+                None,
+                None,
+                SimpleNamespace(adaptive_profile=None),
+                SimpleNamespace(timed_stop=lambda: None),
+                None,
+                stats,
+                ilf.Counter(),
+                ilf._SessionCounters(),
+                [],
+                target=fish,
+                target_frame=frame,
+                detect_fish=lambda _frame: [fish],
+                segment_frame=segment,
+                detect_fish_with_water=detect_retry,
+                target_quality="all",
+                verify_fish_before_release=False,
+                predictive_lead=False,
+                bite_timeout=1.0,
+                reel_timeout=1.0,
+                auto_eat=False,
+                record_harvest=False,
+                footprints_vision=None,
+                footprints_state=None,
+                cast_strategy_key="adaptive_flick",
+            )
+        self.assertEqual(result.status, "miss")
+        self.assertEqual(len(segment_calls), 1)
+        self.assertEqual(len(seen_masks), 1)
+        self.assertIs(seen_masks[0], water)
+        self.assertEqual(retry_results, [[]])
 
     def test_nearby_school_chaining_catches_two_fish_without_resuming_walk(self) -> None:
         cells = {(0, y): "path" for y in range(0, -6, -1)}
@@ -2180,20 +2514,26 @@ class InlandLakeFishingLoopTests(unittest.TestCase):
                         frame[300:312, 830:842] += 1
                         self.assertFalse(check(ring if contact and tick == 3.2 else frame, tick, 0.0))
 
-    def test_flick_window_learns_only_from_ordinary_hits_and_resets_on_timeout(self) -> None:
+    def test_flick_window_learns_from_six_ordinary_hits_and_resets_on_cancel(self) -> None:
         from dataclasses import replace
 
         window = ilf._PondAimWindow()
         fish = FishShadow(850, 350, 900, 75, (810, 325, 80, 50), 270)
         frame = np.zeros((720, 1280, 3), dtype=np.uint8)
-        hit = AimResult("hit_cast", frame, (850, 350))
-        for sec in (1.1, 1.8, 2.4, 1.7):
+        hit = AimResult("hit_cast", frame, (850, 350), target_box=fish.box)
+        for sec in (1.1, 1.8, 2.4, 1.7, 2.0):
             self.assertEqual(window.timeout(fish), 4.5)
             window.observe(fish, hit, sec)
-        self.assertAlmostEqual(window.timeout(fish), 3.4)
+        self.assertEqual(window.timeout(fish), 4.5)
+        window.observe(fish, hit, 1.5)
+        self.assertAlmostEqual(window.timeout(fish), 3.9)
         for target in (replace(fish, is_gold=True), replace(fish, cy=500), replace(fish, dist_to_player=425)):
             self.assertEqual(window.timeout(target), 4.5)
-        window.observe(fish, AimResult("cancelled", frame, None, cancel_reason="timeout"), 3.4)
+        moved = replace(hit, target_box=(950, 325, 80, 50))
+        self.assertEqual(window.observe(fish, moved, 1.5), "moving")
+        self.assertEqual(window.timeout(fish), 4.5)
+        window.observe(fish, hit, 1.5)
+        window.observe(fish, AimResult("cancelled", frame, None, cancel_reason="out_of_range"), 3.4)
         self.assertEqual(window.timeout(fish), 4.5)
 
     def test_flick_escape_counts_only_new_frames_and_rechecks_before_returning(self) -> None:
@@ -2363,6 +2703,122 @@ class InlandLakeFishingLoopTests(unittest.TestCase):
             self.assertIs(mock_det.call_args.kwargs.get("mask_route_line"), False)
             self.assertIs(mock_det.call_args.kwargs.get("use_inland_seg"), False)
             self.assertIs(mock_det.call_args.kwargs.get("inland_segmenter"), fake_seg)
+
+    def test_main_patrol_confirmation_segments_settled_frame_only_once(self) -> None:
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        water = np.full(frame.shape[:2], 255, dtype=np.uint8)
+        wl = np.zeros(frame.shape[:2], dtype=np.uint8)
+        wl[100:520, 628:652] = 255
+        seg_res = InlandSegResult(
+            white_line_mask=wl,
+            water_mask=water,
+            white_line_px=int(np.count_nonzero(wl)),
+            water_px=water.size,
+        )
+        refine_flags: list[bool] = []
+
+        class _CountingSegmenter:
+            backend = "onnxruntime"
+
+            def segment(self, _bgr: np.ndarray, *, refine_white_line_cv: bool = True) -> InlandSegResult:
+                refine_flags.append(refine_white_line_cv)
+                return seg_res
+
+        fake_seg = _CountingSegmenter()
+        fish = FishShadow(820, 340, 900, 75, (780, 315, 80, 50), 260)
+        school_water: list[object] = []
+
+        def _fake_school(*_a: object, **kw: object) -> tuple[str, float]:
+            school_water.append(kw.get("water_mask"))
+            return ("stop", 0.0)
+
+        class _MinimalRuntime:
+            display_profile = ilf.DisplayProfile.WINDOWED
+            capture_horizontal_scale = 1.0
+            capture_vertical_scale = 1.0
+            stopped = False
+            controller = object()
+
+            def capture(self) -> np.ndarray:
+                return frame
+
+            def sleep(self, _s: float) -> None:
+                return None
+
+            def log(self, _msg: str, **_kw: object) -> None:
+                return None
+
+            def find_text(self, *_a: object, **_kw: object) -> None:
+                return None
+
+        class _MinimalAdapter:
+            bindings = SimpleNamespace(get=lambda _k: SimpleNamespace(kind="key", code=87))
+
+            def check(self) -> None:
+                return None
+
+            def foreground(self) -> bool:
+                return False
+
+            def _down(self, _b: object) -> None:
+                return None
+
+            def release_key(self, _code: int) -> None:
+                return None
+
+            def wait(self, _s: float, **_kw: object) -> None:
+                return None
+
+            def release(self) -> None:
+                return None
+
+        fake_tracker = SimpleNamespace(
+            try_detect_account=lambda *_a, **_kw: None,
+            finish=lambda **_kw: True,
+            fish_rarity={},
+            account_key="default",
+        )
+        original_confirm = ilf._confirm_inland_fish
+        confirmation_refine_flags: list[list[bool]] = []
+
+        def _spy_confirm(*args: object, **kwargs: object):
+            start = len(refine_flags)
+            result = original_confirm(*args, **kwargs)  # type: ignore[arg-type]
+            confirmation_refine_flags.append(refine_flags[start:])
+            return result
+
+        with (
+            patch.object(ilf, "get_inland_segmenter", return_value=fake_seg),
+            patch.object(ilf, "get_fish_detector", return_value=object()),
+            patch.object(ilf, "detect_inland_fish_shadows", return_value=[fish]),
+            patch.object(ilf, "is_ready_to_cast_inland", return_value=True),
+            patch.object(ilf, "_confirm_inland_fish", side_effect=_spy_confirm),
+            patch.object(ilf, "_run_confirmed_school_session", side_effect=_fake_school),
+            patch.object(ilf, "ensure_fishing_rod_equipped", return_value=True),
+            patch.object(ilf, "_clear_startup_blocking_popup", return_value=False),
+            patch.object(ilf, "ensure_walk_mode", return_value=None),
+            patch.object(ilf, "pitch_to_top_down", return_value=None),
+            patch.object(ilf, "relative_camera", return_value=None),
+            patch.object(ilf, "FishingSessionTracker", return_value=fake_tracker),
+            patch.object(ilf, "CoastalSampleCollector", return_value=SimpleNamespace(submit=lambda *_a, **_kw: False)),
+            patch("maapetit.agent.telemetry.record_task_metrics"),
+        ):
+            ilf.run_inland_lake_fishing(
+                _MinimalRuntime(),  # type: ignore[arg-type]
+                _MinimalAdapter(),  # type: ignore[arg-type]
+                {"cast_strategy": "flick_direct", "auto_eat": False},
+                plan_line_fn=ilf.plan_white_line_contour_2d,
+                fishing_vision=SimpleNamespace(bite_ready=True, tool_tab_ready=False, rod_action_ready=False),  # type: ignore[arg-type]
+                coastal_vision=SimpleNamespace(reticle_ready=True),  # type: ignore[arg-type]
+                food_vision=SimpleNamespace(ready=False),  # type: ignore[arg-type]
+                dialogue_detector=SimpleNamespace(detect=lambda _f: None),  # type: ignore[arg-type]
+                network_guard=SimpleNamespace(check_and_recover=lambda _rt, f, **_kw: ilf.NetworkOk(frame=f)),  # type: ignore[arg-type]
+            )
+        self.assertEqual(len(confirmation_refine_flags), 1)
+        # The settled frame must use `segment_water_only` (refine_white_line_cv=False) once.
+        self.assertEqual(confirmation_refine_flags[0].count(False), 1)
+        self.assertEqual(len(school_water), 1)
+        self.assertIs(school_water[0], water)
 
     def test_grazed_cast_escape_checker_triggers_fast_and_recasts_once(self) -> None:
         frame = np.zeros((720, 1280, 3), dtype=np.uint8)
