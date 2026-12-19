@@ -187,6 +187,10 @@ export function isDebugMode(value: unknown): value is DebugMode {
 }
 
 export interface DebugOverlaySettings {
+  placementMode?: FishingOverlayPlacementMode;
+  desktopPosition?: DebugOverlayPosition;
+  desktopCustomX?: number;
+  desktopCustomY?: number;
   islandMode?: DebugMode;
   island?: boolean;
   enabled: boolean;
@@ -207,6 +211,8 @@ export interface DebugOverlaySettings {
 
 export const defaultDebugOverlaySettings: DebugOverlaySettings = {
   island: false,
+  placementMode: 'game',
+  desktopPosition: 'top-center',
   islandMode: 'full',
   enabled: false,
   showMode: 'always',
@@ -258,6 +264,12 @@ export function normalizeDebugOverlaySettings(
   return {
     enabled: Boolean(raw?.enabled),
     showMode,
+    placementMode: raw?.placementMode === 'desktop' ? 'desktop' : 'game',
+    desktopPosition: raw?.desktopPosition && VALID_DEBUG_OVERLAY_POSITIONS.includes(raw.desktopPosition)
+      && (raw.desktopPosition !== 'custom' || (Number.isFinite(raw.desktopCustomX) && Number.isFinite(raw.desktopCustomY)))
+      ? raw.desktopPosition : 'top-center',
+    desktopCustomX: Number.isFinite(raw?.desktopCustomX) ? Math.round(raw!.desktopCustomX!) : undefined,
+    desktopCustomY: Number.isFinite(raw?.desktopCustomY) ? Math.round(raw!.desktopCustomY!) : undefined,
     island: raw?.island === true,
     islandMode: isDebugMode(raw?.islandMode) ? raw.islandMode
       : raw?.collapsed ? 'summary' : 'full',

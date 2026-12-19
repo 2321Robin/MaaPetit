@@ -1,6 +1,7 @@
 mod commands;
-mod debug_incidents;
+mod debug_export;
 mod debug_trace;
+mod debug_incidents;
 #[cfg(target_os = "linux")]
 mod linux_window;
 #[cfg(windows)]
