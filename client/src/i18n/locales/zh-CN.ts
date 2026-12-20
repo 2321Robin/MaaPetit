@@ -4285,6 +4285,14 @@ export default {
   confirm: {
     closeTabTitle: "关闭自动流",
   },
+  harvestIsland: {
+    species: '种类',
+    session: '本次收获',
+    attempt: '已尝试捕捉，尚未确认收获',
+    active: '仅在活动时显示',
+    title: '钓鱼、捕虫与赶海数据悬浮窗',
+    hint: '灵动岛根据钓鱼、捕虫和赶海活动自动切换。开启常驻收获统计可显示本次收获。',
+  },
   fishingOverlay: {
     headerHint: "单击抬头展开/收起，按住拖动位置",
     title: "钓鱼日报",
