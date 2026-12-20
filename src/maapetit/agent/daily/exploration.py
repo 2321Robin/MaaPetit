@@ -56,6 +56,8 @@ if TYPE_CHECKING:
     from maapetit.agent.crafting_vision import CraftingVision
     from maapetit.agent.fishing_vision import FishingVision
     from maapetit.agent.stamina import FoodVision
+    from maapetit.agent.rhythm_audio_runtime import RhythmAudioRuntime
+    from maapetit.agent.rhythm_song_card import SongCardReader
     from maapetit.agent.rhythm_vision import RhythmVision
     from maapetit.agent.tongs_vision import BugNetVision, TongsVision
 
@@ -1102,6 +1104,7 @@ class Exploration(Runtime):
         self._tongs_vision: TongsVision | None = None
         self._bug_vision: BugNetVision | None = None
         self._rhythm_vision: RhythmVision | None = None
+        self._rhythm_song_card: SongCardReader | None = None
         self._cooking_vision: CookingVision | None = None
         self._crafting_vision: CraftingVision | None = None
         self._collection_vision: CollectionAssistVision | None = None
@@ -1221,6 +1224,68 @@ class Exploration(Runtime):
     def _feature_enabled(self, node: str, default: bool = True) -> bool:
         params = node_action_params(self.context, node)
         return bool(params.get("value", default))
+
+    def _open_rhythm_audio(self) -> RhythmAudioRuntime | None:
+        """Start the game audio capture for audio rhythm charts; ``None`` means use vision."""
+        try:
+            from maapetit.agent.game_audio import window_process_id
+            from maapetit.agent.navigation.controller import is_win32_controller_info
+            from maapetit.agent.rhythm_audio_runtime import RhythmAudioRuntime
+
+            info = self.controller.info
+            # Record only the game when its window is known; otherwise the playback device.
+            pid = window_process_id(info["hwnd"]) if is_win32_controller_info(info) else None
+            runtime = RhythmAudioRuntime(pid)
+            started = runtime.start(lambda: self.stopped)
+        except TaskStopped:
+            raise
+        except Exception as exc:
+            self.log(f"节奏挑战：音频采集初始化失败（{exc}），本次使用视觉识别。")
+            return None
+        if not started:
+            runtime.stop()
+            if not self.stopped:
+                self.log(f"节奏挑战：音频采集不可用（{runtime.error or '未知错误'}），本次使用视觉识别。")
+            return None
+        source = "游戏进程" if runtime.capture.source == "process" else "系统播放设备"
+        self.log(f"节奏挑战：音频识别已启用（采集{source}的声音）。", detail=True)
+        return runtime
+
+    def _open_rhythm_song_card(self) -> SongCardReader | None:
+        """The reader of the song card shown before each song; ``None`` means every chart."""
+        try:
+            from maapetit.agent.rhythm_charts import load_library
+            from maapetit.agent.rhythm_song_card import SongCardReader
+
+            reader = SongCardReader(load_library(), vertical_scale_fn=lambda: self.capture_vertical_scale)
+        except TaskStopped:
+            raise
+        except Exception as exc:
+            self.log(f"节奏挑战：曲目识别初始化失败（{exc}），将按全部谱面识别。")
+            return None
+        if not reader.ready:
+            self.log("缺少节奏挑战曲目模板（resource/image/rhythm/song_card_header.png），将按全部谱面识别。")
+            return None
+        return reader
+
+    def _read_rhythm_song_card(self, frame: Frame, frame_ts: float, audio: RhythmAudioRuntime) -> None:
+        """Read the song card if this frame shows it or its sound was just heard."""
+        reader = self._rhythm_song_card
+        if reader is None:
+            return
+        try:
+            cue = audio.song_card_cue()
+            if cue is not None:
+                reader.note_cue(cue)
+            card = reader.poll(frame, frame_ts, self.ocr)
+        except TaskStopped:
+            raise
+        except Exception as exc:
+            self._rhythm_song_card = None
+            self.log(f"节奏挑战：曲目识别出错（{exc}），之后按全部谱面识别。")
+            return
+        if card is not None:
+            self.log(f"节奏挑战：读到本场曲目「{card.label}」。", detail=True)
 
     def _choice_mode(self) -> str:
         params = node_action_params(self.context, "MaaPetit_Assist_DialogueChoice")
@@ -1683,6 +1748,7 @@ class Exploration(Runtime):
         auto_catch_on = self._feature_enabled("MaaPetit_Assist_AutoCatch", False)
         auto_bug_on = self._feature_enabled("MaaPetit_Assist_AutoBug", False)
         rhythm_on = self._feature_enabled("MaaPetit_Assist_Rhythm", False)
+        rhythm_audio_on = rhythm_on and self._feature_enabled("MaaPetit_Assist_Rhythm_Audio", True)
         cooking_on = self._feature_enabled("MaaPetit_Assist_Cooking", False)
         crafting_on = self._feature_enabled("MaaPetit_Assist_Crafting", False)
         footprints_on = self._feature_enabled("MaaPetit_Assist_Footprints", False)
@@ -1765,6 +1831,8 @@ class Exploration(Runtime):
             if not self._rhythm_vision.ready:
                 self.log("缺少节奏挑战识别模板（resource/image/rhythm/），自动节奏挑战将跳过。")
                 rhythm_on = False
+            elif rhythm_audio_on:
+                self._rhythm_song_card = self._open_rhythm_song_card()
         else:
             run_rhythm_session = None
         cook_ctrl = None
@@ -1913,7 +1981,8 @@ class Exploration(Runtime):
         if auto_bug_on:
             enabled_desc.append("自动捕虫（出现黄色蝴蝶捕捉提示时自动按左键）")
         if rhythm_on:
-            enabled_desc.append("自动节奏挑战（阿莱舞台对局中纯视觉识别动作并按节拍按键）")
+            rhythm_mode = "音频识别动作（不可用时改用视觉）" if rhythm_audio_on else "视觉识别动作"
+            enabled_desc.append(f"自动节奏挑战（阿莱舞台对局中{rhythm_mode}并按节拍按键）")
         if cooking_on:
             enabled_desc.append("辅助做菜（过场按 Esc 跳过，展示与获得物品页点击安全空白处并自动归位鼠标，防误按 Esc 退界面）")
         if crafting_on:
@@ -1992,6 +2061,8 @@ class Exploration(Runtime):
         rhythm_failures = 0
         rhythm_bar_sum = 0.0
         rhythm_bar_n = 0
+        # Opened when the loop starts so the finally below always stops it.
+        rhythm_audio: RhythmAudioRuntime | None = None
         cooking_clicks = 0
         crafting_clicks = 0
         footprints_claims = 0
@@ -2153,7 +2224,9 @@ class Exploration(Runtime):
                     continue
 
                 frame = self._capture_assist()
-                frame_ts = wall_time.monotonic()
+                # The rhythm session clock: the clock of the game audio blocks, at 0.1 ms or
+                # better (``time.monotonic`` moves in 15.6 ms steps on Windows).
+                frame_ts = wall_time.perf_counter()
                 if frame is None:
                     # A failed capture skips auto_jump's prompt evaluation for this tick (if
                     # it is due at all), so clear the missing-prompt streak here regardless of
@@ -2173,6 +2246,8 @@ class Exploration(Runtime):
                         not adapter.capture_requires_foreground and adapter.capturable()
                     )
                     if frame is not None and can_rhythm_now and not self.stopped:
+                        if rhythm_audio is not None:
+                            self._read_rhythm_song_card(frame, frame_ts, rhythm_audio)
                         b_hit = self._rhythm_vision.detect_banner(frame)
                         if b_hit is not None:
                             rhythm_acted = True
@@ -2183,6 +2258,7 @@ class Exploration(Runtime):
                                 detail=True,
                             )
                             rhythm_t0 = wall_time.monotonic()
+                            song_card = self._rhythm_song_card
                             result = run_rhythm_session(
                                 adapter,
                                 self.controller,
@@ -2190,11 +2266,17 @@ class Exploration(Runtime):
                                 capture_frame=self._capture_assist,
                                 sleep_fn=self._assist_pause,
                                 is_stopped=lambda: self.stopped,
-                                now_fn=wall_time.monotonic,
+                                now_fn=wall_time.perf_counter,
                                 initial_phase=b_hit.phase,
                                 initial_frame=frame,
                                 initial_ts=frame_ts,
+                                audio=rhythm_audio,
                                 log_fn=lambda msg: self.log(msg, detail=True),
+                                song=(
+                                    song_card.take(frame_ts)
+                                    if song_card is not None and rhythm_audio is not None
+                                    else None
+                                ),
                             )
                             rhythm_dur = round(max(0.0, wall_time.monotonic() - rhythm_t0), 1)
                             rhythm_rounds += int(result.rounds)
@@ -3160,6 +3242,8 @@ class Exploration(Runtime):
             return True
 
         try:
+            if rhythm_on and rhythm_audio_on:
+                rhythm_audio = self._open_rhythm_audio()
             if session is not None:
                 with session.coalesce_stop_queries(0.2), session.background_observation():
                     return _loop()
@@ -3170,6 +3254,11 @@ class Exploration(Runtime):
         except TaskStopped:
             return True
         finally:
+            if rhythm_audio is not None:
+                try:
+                    rhythm_audio.stop()
+                except Exception:
+                    pass   # the keys below are released all the same
             harvest_coord.finish_all()
             try:
                 from maapetit.agent.telemetry import emit_event, record_task_metrics
