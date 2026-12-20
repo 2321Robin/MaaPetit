@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const css = readFileSync(new URL('../src/maapetit.css', import.meta.url), 'utf8');
-const taskItem = readFileSync(new URL('../src/components/TaskItem.tsx', import.meta.url), 'utf8');
+const taskItem = readFileSync(new URL('../src/components/task-item/TaskDetailPanel.tsx', import.meta.url), 'utf8');
 const addTaskPanel = readFileSync(new URL('../src/components/AddTaskPanel.tsx', import.meta.url), 'utf8');
 const taskList = readFileSync(new URL('../src/components/TaskList.tsx', import.meta.url), 'utf8');
 const logsPanel = readFileSync(new URL('../src/components/LogsPanel.tsx', import.meta.url), 'utf8');
