@@ -3759,6 +3759,8 @@ export default {
         removeUid: 'Remove UID',
         removeUidHint: 'Delete local stats files for this UID and reset UID detection so the next run detects the real UID',
         singleAccountMode: 'Single-account',
+        showUid: 'Show full UID',
+        hideUid: 'Mask UID middle digits',
       },
       export: {
         fish: 'Export local fishing stats (JSON)',
