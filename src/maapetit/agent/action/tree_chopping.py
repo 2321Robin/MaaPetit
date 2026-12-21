@@ -2443,6 +2443,10 @@ class TreeChoppingAction(CustomAction):
             return False
         pickup_on_move = auto_pickup and pickup_on_move
         pickup_hold_s = max(0.20, float(params.get("pickup_hold_s", DEFAULT_PICKUP_HOLD_S))) if auto_pickup else None
+        if route_style == "simple":
+            from .tree_chopping_simple import run_simple
+
+            return run_simple(runtime, context, params, auto_pickup=auto_pickup, pickup_hold_s=pickup_hold_s)
         if route_style == ROUTE_STYLE_LOW_ANGLE_BACKWARD:
             from .tree_chopping_low_angle import (
                 parse_low_angle_pitch_u,
