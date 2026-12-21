@@ -370,6 +370,8 @@ def _fish_confirmed_target(
                 network_guard=network_guard,
                 check_escape=check_escape,
                 reset_escape=reset_escape,
+                # A broken line also restores the idle HUD; require a toast or dialogue.
+                require_catch_evidence=True,
                 knock_gate=knock_gate,
             )
             if (

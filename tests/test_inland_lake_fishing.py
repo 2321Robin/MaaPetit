@@ -1104,11 +1104,11 @@ def _run_world(
 
 def _fish_on_short_route(
     params: dict[str, object],
-    *outcomes: CastCaught,
+    *outcomes: CastCaught | CastMiss,
     controller=None,
     stop_runtime_on_reel: bool = False,
 ):
-    """Run a straight patrol with one visible school until the scripted catches run out."""
+    """Run a straight patrol with one visible school until the scripted outcomes run out."""
     world = _VirtualTileWorld(
         {(0, y): "path" for y in range(0, -5, -1)},
         start_xy=(0.0, 0.0),
@@ -1157,8 +1157,14 @@ def _fish_on_short_route(
     )
     if not stop_runtime_on_reel and not any(c.stopped for c in pending):
         assert result.succeeded
-        assert result.catches == len(pending)
+        assert result.casts == len(pending)
+        assert result.catches == sum(isinstance(outcome, CastCaught) for outcome in pending)
     return world.logs, aim_calls, reel_calls
+
+
+def test_line_snapped_cast_is_counted_as_after_bite_miss_not_catch():
+    _, _, [reel] = _fish_on_short_route({}, CastMiss(after_bite=True, cause="line_snapped"))
+    assert reel["require_catch_evidence"]
 
 
 @pytest.mark.parametrize(("strategy", "direct", "label"), [
