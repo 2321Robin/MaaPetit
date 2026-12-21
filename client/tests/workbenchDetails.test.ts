@@ -11,7 +11,7 @@ import { islets } from '@/utils/handbookStarsea';
 import { CUISINE_RECIPES } from '@/utils/cuisineRecipes';
 import { giftReactions } from '@/utils/cookingNeighborGifts';
 import i18n, { setLanguage } from '@/i18n';
-import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
+import { makeWorkbenchDom, WorkbenchEvent, type WorkbenchElement } from './stubs/workbenchDom';
 
 vi.mock('@/components/handbook/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
 
@@ -158,6 +158,69 @@ describe('workbench detail navigation', () => {
       expect(text(entry!), label).toBe('');
       expect(entry!.getAttribute('data-mp-tooltip')).toBe(label);
     }
+  });
+
+  it('offers to clear the stock only when it holds a flower the shop does not sell', async () => {
+    let saved = JSON.stringify({ 'moon_rose:pink': 3 });
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => (key === 'maapetit-flower-inventory-v1' ? saved : null),
+      setItem: () => {},
+      removeItem: () => {},
+    });
+    const clear = () => buttons().some((entry) => entry.getAttribute('data-flower-stock-clear') !== null);
+    await render(React.createElement(FlowerWorkbenchModal, { open: true, onClose }));
+    expect(clear()).toBe(false);
+    await React.act(async () => root.unmount());
+    const { createRoot } = await import('react-dom/client');
+    root = createRoot(dom.document.body.appendChild(dom.document.createElement('div')) as unknown as HTMLElement);
+    saved = JSON.stringify({ 'moon_rose:pink': 3, 'moon_rose:mauve': 2 });
+    await render(React.createElement(FlowerWorkbenchModal, { open: true, onClose }));
+    expect(clear()).toBe(true);
+  });
+
+  it('fills a flower\'s stock on its card and counts it as collected', async () => {
+    await render(React.createElement(FlowerWorkbenchModal, { open: true, onClose }));
+    const card = () => dom.document.body.elements('article').find((entry) => entry.getAttribute('data-flower-card') === 'mauve')!;
+    const toggle = () => card().elements('button').find((entry) => entry.getAttribute('data-flower-collected') !== null)!;
+    const chip = () => card().elements('button').find((entry) => entry.getAttribute('data-flower-stock') !== null)!;
+    expect([toggle().getAttribute('aria-pressed'), chip().getAttribute('data-flower-stock')]).toEqual(['false', '0']);
+    await click(chip());
+    const input = card().elements('input').find((entry) => entry.getAttribute('data-flower-stock-input') !== null)!;
+    expect(input).toBeDefined();
+    await React.act(async () => {
+      input.input('3');
+      input.dispatchEvent(new WorkbenchEvent('keydown', 'Enter'));
+    });
+    dom.flushFrames();
+    expect([toggle().getAttribute('aria-pressed'), text(chip())]).toEqual(['true', '×3']);
+    // The icon toggles the collection on its own; the stock stays.
+    await click(toggle());
+    expect([toggle().getAttribute('aria-pressed'), text(chip())]).toEqual(['false', '×3']);
+    // Three mauve make a self cross: it is listed under what the stock can pair now.
+    const stockToggle = buttons().find((entry) => entry.getAttribute('data-flower-stock-toggle') !== null)!;
+    expect(text(stockToggle)).toMatch(/手头能配 [1-9]/);
+    await click(stockToggle);
+    const list = dom.document.body.elements('div').find((entry) => entry.getAttribute('data-flower-stock-list') !== null);
+    expect(list?.textContent).toContain('×2');
+  });
+
+  it('marks shop flowers unlimited and searches their seed in the aggregator', async () => {
+    const onSearchAggregator = vi.fn();
+    await render(React.createElement(FlowerWorkbenchModal, { open: true, onClose, onSearchAggregator }));
+    // 粉月季 is sold at Glenn's Market: its corner shows ∞ and has no stock to fill in.
+    const card = dom.document.body.elements('article').find((entry) => entry.getAttribute('data-flower-card') === 'pink')!;
+    const badge = card.elements('span').find((entry) => entry.getAttribute('data-flower-stock') === 'unlimited');
+    expect(text(badge!)).toBe('∞');
+    expect(card.elements('button').some((entry) => entry.getAttribute('data-flower-stock') !== null)).toBe(false);
+    // The search button sits right of the 「格连商店」 caption on the card itself; flowers not sold there have none.
+    const mauve = dom.document.body.elements('article').find((entry) => entry.getAttribute('data-flower-card') === 'mauve')!;
+    expect(mauve.elements('button').some((entry) => entry.getAttribute('data-flower-shop-search') !== null)).toBe(false);
+    const search = card.elements('button').find((entry) => entry.getAttribute('data-flower-shop-search') !== null)!;
+    expect(search.getAttribute('data-flower-shop-search')).toBe('粉月季种子');
+    await click(search);
+    expect(onSearchAggregator).toHaveBeenCalledWith('粉月季种子');
+    // The button replaces the 「格连商店」 caption on the card.
+    expect(card.textContent).not.toContain('格连商店');
   });
 
   it('mounts and removes the crop detail back button on repeated opens', async () => {
