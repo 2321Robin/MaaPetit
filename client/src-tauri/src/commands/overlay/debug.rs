@@ -76,8 +76,6 @@ pub struct DebugOverlayOptions {
     pub glass_theme: Option<String>,
     #[serde(default)]
     pub island_mode: Option<String>,
-    #[serde(default)]
-    pub debug_labels: std::collections::HashMap<String, String>,
     #[serde(default = "default_max_log_lines")]
     pub max_log_lines: usize,
     #[serde(default)]
@@ -124,7 +122,6 @@ impl Default for DebugOverlayOptions {
             desktop: false,
             glass_theme: None,
             island_mode: None,
-            debug_labels: Default::default(),
             max_log_lines: default_max_log_lines(),
             task_running: false,
             language: None,
@@ -153,6 +150,7 @@ struct TelemetryBuffer {
     udp_port: Option<u16>,
     udp_stop: Option<Arc<AtomicBool>>,
     udp_generation: u64,
+    state_revision: u64,
     active_generation: Option<u64>,
     diagnostics_consumer: bool,
     debug_consumer: bool,
@@ -161,12 +159,20 @@ struct TelemetryBuffer {
     logs: VecDeque<serde_json::Value>,
 }
 
+#[cfg(windows)]
+pub(super) fn latest_island_state(after: Option<u64>) -> (u64, Option<serde_json::Value>) {
+    let buffer = lock_telemetry();
+    let changed = after.is_some_and(|seq| seq != buffer.state_revision);
+    (buffer.state_revision, if changed { buffer.latest_state.clone() } else { None })
+}
+
 impl Default for TelemetryBuffer {
     fn default() -> Self {
         Self {
             udp_port: None,
             udp_stop: None,
             udp_generation: 0,
+            state_revision: 0,
             active_generation: None,
             diagnostics_consumer: false,
             debug_consumer: false,
@@ -398,6 +404,7 @@ fn ingest_udp_packet(
     match kind {
         "harvest" => (PacketKind::Harvest, Some(val)),
         "state" => {
+            buf.state_revision = buf.state_revision.wrapping_add(1);
             buf.latest_state = Some(val.clone());
             (PacketKind::State, Some(val))
         }
@@ -474,7 +481,8 @@ fn ensure_udp_receiver_running(app: &AppHandle) {
                             match kind {
                                 PacketKind::Harvest => {
                                     if send_island {
-                                        let _ = app_handle.emit_to("main", "harvest-island", &payload);
+                                        #[cfg(windows)]
+                                        super::island::resident::packet(payload);
                                     }
                                     // Ephemeral scene data does not belong in debug traces.
                                     continue;
@@ -487,19 +495,6 @@ fn ensure_udp_receiver_running(app: &AppHandle) {
                                     {
                                         let _ = app_handle.emit_to(
                                             OVERLAY_WINDOW_LABEL,
-                                            "debug-overlay-telemetry",
-                                            &payload,
-                                        );
-                                    }
-                                    if send_island
-                                        && app_handle
-                                            .get_webview_window(
-                                                super::FISHING_OVERLAY_WINDOW_LABEL,
-                                            )
-                                            .is_some()
-                                    {
-                                        let _ = app_handle.emit_to(
-                                            super::FISHING_OVERLAY_WINDOW_LABEL,
                                             "debug-overlay-telemetry",
                                             &payload,
                                         );
@@ -544,7 +539,7 @@ fn ensure_udp_receiver_running(app: &AppHandle) {
     }
 }
 
-fn compute_debug_anchor_position(
+pub(super) fn compute_debug_anchor_position(
     anchor: ScreenRect,
     width_px: i32,
     height_px: i32,
@@ -705,8 +700,14 @@ fn ensure_tracker_running(app: &AppHandle) {
             #[cfg(windows)]
             let mut z_order = super::z_order::Tracker::default();
 
+            // Rapid hide/show can overlap the old tracker's last tick. Serialize
+            // owners through teardown, never while holding the options lock.
+            static TRACKER_OWNER: Mutex<()> = Mutex::new(());
+            let _owner = lock_unpoisoned(&TRACKER_OWNER);
+            #[cfg(windows)]
+            let mut host = super::island::Host::default();
             while !stop_flag.load(Ordering::Acquire) {
-                let (enabled, visible, dragging, locked, header_px, mut hidden_by_min, island) = {
+                let (enabled, visible, dragging, locked, header_px, mut hidden_by_min, _island) = {
                     let st = lock_state();
                     (
                         st.options.enabled,
@@ -723,6 +724,42 @@ fn ensure_tracker_running(app: &AppHandle) {
                     break;
                 }
 
+                #[cfg(windows)]
+                if _island {
+                    if let Some(old) = app_handle.get_webview_window(OVERLAY_WINDOW_LABEL) {
+                        win32_overlay::hide_window(&old);
+                        let _ = old.destroy();
+                    } else {
+                        let options = lock_state().options.clone();
+                        if options.enabled && options.visible && options.island {
+                            super::island::diagnostics::tick(&mut host, &options, &app_handle);
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(TRACKER_POLL_MS));
+                    continue;
+                } else {
+                    host.hide();
+                }
+                #[cfg(windows)]
+                if app_handle.get_webview_window(OVERLAY_WINDOW_LABEL).is_none() {
+                    let options = lock_state().options.clone();
+                    if !options.enabled || !options.visible || stop_flag.load(Ordering::Acquire) { break; }
+                    if options.island { continue; }
+                    match create_overlay_window(&app_handle, &options) {
+                        Ok(window) => {
+                            if stop_flag.load(Ordering::Acquire) {
+                                let _ = window.destroy();
+                                break;
+                            }
+                            let _ = window.emit("debug-overlay-options", &options);
+                            reposition_overlay_window(&window, true);
+                        }
+                        Err(_) => {
+                            std::thread::sleep(Duration::from_millis(500));
+                            continue;
+                        }
+                    }
+                }
                 // Hidden windows have no hit testing or Z-order work between anchor checks.
                 let check_anchor = tick.is_multiple_of(4) && !dragging;
                 tick = tick.wrapping_add(1);
@@ -746,8 +783,7 @@ fn ensure_tracker_running(app: &AppHandle) {
                 // - 按住 Alt 且光标位于调试窗任意区域时允许交互（方便滚动日志或临时解锁）；
                 // - 未锁定时仅抬头栏允许点击与拖动（直接使用已下发的物理抬头高度），日志主体始终穿透。
                 if !hidden_by_min {
-                    let area = if island { HitArea::Island } else { HitArea::Log };
-                    area.update(&window, dragging, locked, header_px, &mut last_ignore);
+                    HitArea::Log.update(&window, dragging, locked, header_px, &mut last_ignore);
                 }
 
                 std::thread::sleep(Duration::from_millis(TRACKER_POLL_MS));
@@ -793,7 +829,12 @@ fn create_overlay_window(
         .build()
         .map_err(|e| format!("创建调试悬浮窗失败: {e}"))?;
 
-    win32_overlay::configure_overlay_window(&window, "debug_overlay", options.anti_capture);
+    crate::island_trace::track(&window, maapetit_maa::island_trace::Source::Debug);
+    if !win32_overlay::configure_overlay_window(&window, "debug_overlay", options.anti_capture)
+        && options.anti_capture {
+        let _ = window.destroy();
+        return Err("debug capture protection unavailable".into());
+    }
     let _ = window.set_ignore_cursor_events(true);
 
     // Initial display goes through the same overlap check as subsequent moves.
@@ -863,13 +904,24 @@ pub async fn sync_debug_overlay(
         return Ok(());
     }
 
+    #[cfg(windows)]
+    if effective_options.island || app.get_webview_window(OVERLAY_WINDOW_LABEL).is_none() {
+        ensure_tracker_running(&app);
+        return Ok(());
+    }
+
     let window = if let Some(existing) = app.get_webview_window(OVERLAY_WINDOW_LABEL) {
         if need_affinity_update {
-            win32_overlay::configure_overlay_window(
+            let applied = win32_overlay::configure_overlay_window(
                 &existing,
                 "debug_overlay",
                 effective_options.anti_capture,
             );
+            if !applied && effective_options.anti_capture {
+                win32_overlay::hide_window(&existing);
+                let _ = existing.destroy();
+                return Err("debug capture protection unavailable".into());
+            }
             let mut st = lock_state();
             st.applied_anti_capture = Some(effective_options.anti_capture);
         }
