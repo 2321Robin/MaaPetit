@@ -112,7 +112,7 @@
         },
         {
           "name": "simple",
-          "label": "简单循环：前进→挥斧（自定义）",
+          "label": "$option.TreeChopping_Route.case.simple",
           "option": [
             "TreeChopping_SimpleWalk",
             "TreeChopping_ChopHold",
@@ -607,16 +607,16 @@
     },
     "TreeChopping_SimpleWalk": {
       "type": "input",
-      "label": "每轮前进时长（秒）",
-      "description": "简单循环：每轮开始按住 W 前进的秒数。按林场的树距调整，0.1–8 秒。",
+      "label": "$option.TreeChopping_SimpleWalk.label",
+      "description": "$option.TreeChopping_SimpleWalk.description",
       "inputs": [
         {
           "name": "walk_s",
-          "label": "每轮前进时长（秒）",
+          "label": "$option.TreeChopping_SimpleWalk.input.label",
           "default": "2.0",
           "placeholder": "2.0",
           "verify": "^\\s*(0\\.[1-9][0-9]?|[1-8](\\.[0-9]{1,2})?)\\s*$",
-          "pattern_msg": "请填 0.1 到 8 之间的秒数，最多两位小数。"
+          "pattern_msg": "$option.TreeChopping_SimpleWalk.pattern_msg"
         }
       ],
       "pipeline_override": {
@@ -629,17 +629,17 @@
     },
     "TreeChopping_SimpleRounds": {
       "type": "input",
-      "label": "循环轮数",
-      "description": "简单循环：走→砍→拾取算一轮。0 表示无限循环，直到点停止或按 F11。",
+      "label": "$option.TreeChopping_SimpleRounds.label",
+      "description": "$option.TreeChopping_SimpleRounds.description",
       "inputs": [
         {
           "name": "rounds",
-          "label": "循环轮数",
+          "label": "$option.TreeChopping_SimpleRounds.input.label",
           "default": "0",
           "placeholder": "0",
           "pipeline_type": "int",
           "verify": "^(0|[1-9][0-9]{0,4})$",
-          "pattern_msg": "请填 0 到 99999 的整数，0 表示无限循环。"
+          "pattern_msg": "$option.TreeChopping_SimpleRounds.pattern_msg"
         }
       ],
       "pipeline_override": {
