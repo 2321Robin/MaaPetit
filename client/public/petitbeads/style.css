@@ -1207,3 +1207,86 @@ li b {
     gap: 0;
   }
 }
+
+/* The host sets this attribute when its resolved appearance changes. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ink: #e3eee8;
+  --sub: #b6c7bf;
+  --teal: #75d5b4;
+  --tint: #25443a;
+  --line: #3a4841;
+  --muted: #a6b8ae;
+  --surface: #202723;
+  --surface-raised: #292f2c;
+  --surface-inset: #191f1c;
+  --shadow: #0005;
+  background: #181b19;
+}
+[data-theme='dark'] :is(header, .panel, .menu, dialog, .zoom, #unfilter) {
+  background: var(--surface);
+}
+[data-theme='dark'] :is(.panel, .menu, dialog, .zoom, #unfilter) {
+  box-shadow: 0 4px 16px var(--shadow);
+}
+[data-theme='dark'] :is(.brand, .status b) {
+  color: var(--ink);
+}
+[data-theme='dark'] :is(.guide, .subtitle, .bar, .status, #modes span, #pick, #list b, li, .note) {
+  color: var(--sub);
+}
+[data-theme='dark'] :is(.source, .sizes label, #pick, #list button, #choices button) {
+  border-color: var(--line);
+}
+[data-theme='dark'] :is(.sizes label:focus-within, #pick:hover, #list button[aria-pressed='true'], #choices button[aria-pressed='true']) {
+  border-color: var(--teal);
+}
+[data-theme='dark'] :is(#tag, .note, button.upload, .zoom button:hover, #modes :checked + span) {
+  background: var(--tint);
+}
+[data-theme='dark'] :is(#tag, #modes :checked + span, #location:not(:has(svg))) {
+  color: var(--teal);
+}
+[data-theme='dark'] button.upload {
+  border-color: #527e6c;
+}
+[data-theme='dark'] .primary {
+  background: #157b60;
+  box-shadow: none;
+}
+[data-theme='dark'] .primary:not(:disabled):hover {
+  background: #146d56;
+}
+[data-theme='dark'] .tabs {
+  background: var(--surface-inset);
+}
+[data-theme='dark'] .tabs [aria-pressed='true'] {
+  background: var(--surface-raised);
+  box-shadow: 0 1px 5px var(--shadow);
+}
+[data-theme='dark'] .thumbnail {
+  border-color: #526459;
+  background-color: var(--surface-inset);
+  background-image: conic-gradient(#29332d 25%, transparent 0 50%, #29332d 0 75%, transparent 0);
+}
+[data-theme='dark'] .thumbnail:hover {
+  border-color: var(--teal);
+}
+[data-theme='dark'] #samples .swatch {
+  border-color: var(--surface);
+}
+[data-theme='dark'] .stage {
+  background:
+    radial-gradient(#39483e 0.85px, transparent 1px) center/16px 16px,
+    var(--surface-inset);
+  border-color: var(--line);
+}
+[data-theme='dark'] .toggle input:not(:checked) {
+  background: #526159;
+}
+[data-theme='dark'] dialog::backdrop {
+  background: #090e0bcc;
+}
+[data-theme='dark'] #toast {
+  background: #315748;
+}

@@ -203,7 +203,7 @@ const Drawing = (() => {
     }
     return { point, inverse, step, depth }
   }
-  function draw(ctx, model, base, projection, { grid, plan, active = -1, exporting = false }) {
+  function draw(ctx, model, base, projection, { grid, plan, active = -1, exporting = false, dark = false }) {
     const { w, h } = model,
       { point, step, depth } = projection
     const outline = (x, y, w, h) => {
@@ -274,7 +274,10 @@ const Drawing = (() => {
       }
       const font = exporting ? 14 : step < 11 ? 10 : 12
       ctx.font = '500 ' + font + 'px Segoe UI, sans-serif'
-      ctx.fillStyle = '#627b70'
+      const dim = dark && !exporting
+      const axisColor = dim ? '#b9cdc3' : '#627b70'
+      const axisBacking = dim ? '#202823ed' : '#ffffffde'
+      ctx.fillStyle = axisColor
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
       const every = step >= 26 || exporting ? 1 : step < 3 ? 20 : step < 6 ? 10 : 5
@@ -283,9 +286,9 @@ const Drawing = (() => {
         if (show(i, w)) {
           const [x, y] = point(i - 0.5, 0)
           if (y < 26) {
-            ctx.fillStyle = '#ffffffde'
+            ctx.fillStyle = axisBacking
             ctx.fillRect(x - 12, 0, 24, 20)
-            ctx.fillStyle = '#36574b'
+            ctx.fillStyle = dim ? axisColor : '#36574b'
           }
           ctx.fillText(i, x, Math.max(10, y - 15))
         }
@@ -294,9 +297,9 @@ const Drawing = (() => {
         if (show(i, h)) {
           const [x, y] = point(0, i - 0.5)
           if (x < 28) {
-            ctx.fillStyle = '#ffffffde'
+            ctx.fillStyle = axisBacking
             ctx.fillRect(0, y - 9, 24, 18)
-            ctx.fillStyle = '#36574b'
+            ctx.fillStyle = dim ? axisColor : '#36574b'
           }
           ctx.fillText(i, Math.max(21, x - 10), y)
         }

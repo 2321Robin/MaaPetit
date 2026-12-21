@@ -337,7 +337,13 @@ document.querySelectorAll('dialog').forEach((dialog) => {
 window.addEventListener('scroll', publishDropZone, { passive: true })
 window.addEventListener('resize', publishDropZone)
 window.addEventListener('message', (event) => {
-  if (event.source !== window.parent || !canDrop()) return
+  if (window.parent === window || event.source !== window.parent) return
+  if (event.data?.type === 'tile-art:theme' && typeof event.data.dark === 'boolean') {
+    document.documentElement.dataset.theme = event.data.dark ? 'dark' : 'light'
+    draw()
+    return
+  }
+  if (!canDrop()) return
   switch (event.data?.type) {
     case 'tile-art:drop-active':
       highlightDrop(event.data.active === true)
@@ -535,6 +541,7 @@ function draw() {
       grid: plan || $('#grid').checked,
       plan,
       active: pinned >= 0 ? pinned : hover,
+      dark: document.documentElement.dataset.theme === 'dark',
     })
     $('#percent').textContent = Math.round(zoom * 100) + '%'
     $('#minus').disabled = zoom <= 0.5

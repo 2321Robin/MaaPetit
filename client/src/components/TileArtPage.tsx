@@ -12,6 +12,19 @@ export default function TileArtPage() {
   const { t } = useTranslation();
   const iframe = useRef<HTMLIFrameElement>(null);
 
+  // The sandboxed document has its own CSS and cannot inspect the host DOM.
+  function syncTheme() {
+    const dark = document.documentElement.classList.contains('dark');
+    iframe.current?.contentWindow?.postMessage({ type: 'tile-art:theme', dark }, '*');
+  }
+
+  useEffect(() => {
+    const observer = new MutationObserver(syncTheme);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    syncTheme();
+    return () => observer.disconnect();
+  }, []);
+
   useEffect(() => {
     if (!isTauri()) return;
     let disposed = false;
@@ -69,6 +82,7 @@ export default function TileArtPage() {
       ) : <div className="h-2 shrink-0" />}
       <iframe
         ref={iframe}
+        onLoad={syncTheme}
         title={t('tileArt.title')}
         src={`${import.meta.env.BASE_URL}petitbeads/index.html`}
         sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox"
