@@ -15,6 +15,8 @@ import { ConnectPopover } from './ConnectPopover';
 import { useShell } from './ShellContext';
 import { WorkbenchBackPill } from '@/components/handbook/HandbookUI';
 
+const TileArtPage = lazy(() => import('@/components/TileArtPage'));
+
 const CropWorkbenchModal = lazy(() =>
   import('@/components/CropWorkbenchModal').then((m) => ({ default: m.CropWorkbenchModal })),
 );
@@ -188,6 +190,8 @@ export function DesktopAppShell({
             {aggregatorView}
           </Suspense>
         );
+      case 'tileArt':
+        return <Suspense fallback={loadingFallback}><TileArtPage /></Suspense>;
       case 'statistics':
         return <Suspense fallback={null}>{statisticsView}</Suspense>;
       case 'settings':

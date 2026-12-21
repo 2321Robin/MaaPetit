@@ -2,6 +2,9 @@ import notifications from './notifications/ko-KR';
 import chromeBundle from './chrome/ko-KR';
 
 export default {
+  tileArt: {
+    title: "타일 아트 설계",
+  },
   ...chromeBundle,
   handbook: {
     plusSuffix: " (고급)",

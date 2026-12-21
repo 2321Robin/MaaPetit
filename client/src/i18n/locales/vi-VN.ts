@@ -5,6 +5,9 @@ import notifications from './notifications/vi-VN';
 import chromeBundle from './chrome/vi-VN';
 
 export default {
+  tileArt: {
+    title: "Thiết kế gạch",
+  },
   ...chromeBundle,
   handbook: {
     plusSuffix: " (Nâng cao)",

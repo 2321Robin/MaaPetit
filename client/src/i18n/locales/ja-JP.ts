@@ -2,6 +2,9 @@ import notifications from './notifications/ja-JP';
 import chromeBundle from './chrome/ja-JP';
 
 export default {
+  tileArt: {
+    title: "タイルアート設計",
+  },
   ...chromeBundle,
   handbook: {
     plusSuffix: "（上級）",
