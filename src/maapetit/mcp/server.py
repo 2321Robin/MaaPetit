@@ -18,7 +18,7 @@ from .mutations import (
 )
 
 
-PAGE = {"type": "string", "description": "配置页名称，来自 get_setup_status"}
+PAGE = {"type": "string", "description": "来自 get_setup_status 的配置页名称或 ID。同名时请使用唯一的配置页 ID。"}
 TASK = {"type": "string", "description": "任务名，来自 list_tasks"}
 TASK_SELECTORS = {
     "task_id": {"type": "string", "description": "可选。配置页内的任务 ID，用于区分同名任务。"},
