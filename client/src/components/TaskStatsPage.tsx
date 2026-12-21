@@ -567,8 +567,12 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
     }
     if (previous.active !== liveActive || previous.run !== liveRun) refresh();
     const cancel = stopped ? scheduleSettlement(() => { mark('stats', 'recovery'); refresh(); }) : undefined;
-    const timer = liveActive ? window.setInterval(() => {
-      if (!background.current.busy) { mark('stats', 'recovery'); refresh(); }
+    // A separate desktop can update the shore journal without a local task.
+    const timer = liveActive || reportKind === 'shore' ? window.setInterval(() => {
+      if (!background.current.busy && (liveActive || !document.hidden)) {
+        mark('stats', 'recovery');
+        refresh();
+      }
     }, 5000) : undefined;
     // Last retry at 1500 ms, plus the bounded read and any queued read.
     const expire = tracing && stopped ? setTimeout(() => { settling.current = null; }, 8000) : undefined;
@@ -578,7 +582,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
       cancel?.();
       if (timer !== undefined) window.clearInterval(timer);
     };
-  }, [liveActive, liveRun, loadStats]);
+  }, [liveActive, liveRun, reportKind, loadStats]);
 
   const reportRun = manualAccountRef.current ? undefined : taskRun ?? (
     residentRun && runSession(data?.stats.days[todayKey]?.sessions, residentRun) ? residentRun : undefined
