@@ -588,7 +588,7 @@ fn is_allowed_origin(
     let origin_port = uri
         .port_u16()
         .unwrap_or(if scheme == "https" { 443 } else { 80 });
-    let is_dev_vite_port = cfg!(debug_assertions) && scheme == "http" && origin_port == 1420;
+    let is_dev_vite_port = cfg!(debug_assertions) && scheme == "http" && origin_port == 14200;
     let port_matches = (actual_port > 0 && origin_port == actual_port) || is_dev_vite_port;
 
     if is_loopback_host(origin_host) {
@@ -849,7 +849,7 @@ fn router(state: WebState) -> Router {
         }
     }
 
-    // 仅允许 Tauri WebView、本机同端口（及 debug 模式 Vite 1420）和开启局域网访问时的私网同端口来源。
+    // 仅允许 Tauri WebView、本机同端口（及 debug 模式 Vite 14200）和开启局域网访问时的私网同端口来源。
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::predicate(move |origin, parts| {
             is_allowed_origin_value(origin, &parts.headers, actual_port, allow_lan_access)

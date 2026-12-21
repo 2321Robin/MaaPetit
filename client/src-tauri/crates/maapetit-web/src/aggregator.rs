@@ -103,7 +103,7 @@ fn aggregator_mutation_origin_allowed(headers: &HeaderMap) -> bool {
         return true;
     }
     #[cfg(debug_assertions)]
-    if uri.scheme_str() == Some("http") && uri.port_u16() == Some(1420) {
+    if uri.scheme_str() == Some("http") && uri.port_u16() == Some(14200) {
         return host
             .parse::<axum::http::uri::Authority>()
             .ok()
@@ -136,7 +136,7 @@ mod aggregator_route_tests {
         assert!(aggregator_mutation_origin_allowed(&headers));
         #[cfg(debug_assertions)]
         {
-            headers.insert(header::ORIGIN, "http://localhost:1420".parse().unwrap());
+            headers.insert(header::ORIGIN, "http://localhost:14200".parse().unwrap());
             assert!(aggregator_mutation_origin_allowed(&headers));
         }
     }

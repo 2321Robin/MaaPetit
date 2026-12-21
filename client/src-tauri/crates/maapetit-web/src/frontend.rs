@@ -10,7 +10,7 @@ struct FrontendAssets;
 
 /// dev 构建中，Vite dev server 的地址（与 tauri.conf.json devUrl 保持一致）
 #[cfg(debug_assertions)]
-pub(super) const VITE_DEV_URL: &str = "http://localhost:1420";
+pub(super) const VITE_DEV_URL: &str = "http://localhost:14200";
 
 /// dev 模式专用：将前端静态资源请求反向代理到 Vite dev server，
 /// 从而获得实时 HMR 而无需重新编译 Rust。
