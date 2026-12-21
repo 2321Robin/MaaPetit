@@ -84,6 +84,7 @@ import {
   buildFishingStatsApiPath,
   buildFishingStatsExportFilename,
   formatFishingAccountOption,
+  formatStatsError,
   getSelectedFishingAccountKey,
   localizeFishingAccountLabel,
   rememberSelectedFishingAccountKey,
@@ -426,7 +427,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
         }
         toast.success(t('stats.page.toast.removedUid', { label: target.label }));
       } catch (err) {
-        toast.error(t('stats.page.toast.removeUidFailed', { error: String(err) }));
+        toast.error(t('stats.page.toast.removeUidFailed', { error: formatStatsError(err) }));
       } finally {
         finishMutation(seq);
         setRemovingUid(false);
@@ -476,7 +477,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
           );
         }
       } catch (err) {
-        toast.error(t('stats.page.toast.clearFailed', { error: String(err) }));
+        toast.error(t('stats.page.toast.clearFailed', { error: formatStatsError(err) }));
       } finally {
         finishMutation(seq);
         setClearing(false);
@@ -1121,7 +1122,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
               runId={reportRun}
               expectedAccountKey={activeAccountKey}
               loading={loading}
-              error={error}
+              error={formatStatsError(error)}
               onRefresh={() => void loadStats()}
               onClear={(target) => handleClear(target, 'fish')}
               clearing={clearing}
@@ -1142,7 +1143,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
               kind={reportKind}
               ledger={activeHarvestLedger}
               loading={loading}
-              error={harvestError}
+              error={formatStatsError(harvestError)}
               monthKey={monthKey}
               selectedDay={selectedDay}
               onSelectedDayChange={setSelectedDay}
