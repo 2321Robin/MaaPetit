@@ -692,6 +692,8 @@ impl Text {
         self.recognition(stats, &mut details);
         if let Some(reason) = stats.stop().filter(|_| !progress) {
             let reason = match reason {
+                FishingStop::CatchLimit { count } if self.zh => format!("已钓够 {count} 条"),
+                FishingStop::CatchLimit { count } => format!("Catch target reached ({count})"),
                 FishingStop::Manual => self.get("手动停止", "Manually stopped").into(),
                 FishingStop::Stamina => self.get("体力耗尽", "Stamina depleted").into(),
                 FishingStop::CoopEnergy => {
@@ -952,6 +954,43 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(Value::Object(examples), expected);
+    }
+
+    #[tokio::test]
+    async fn only_the_last_settled_code_reaches_detailed_reports() {
+        let dir = tempfile::tempdir().unwrap();
+        let ledger = dir.path().join("config/fishing_stats");
+        std::fs::create_dir_all(&ledger).unwrap();
+        std::fs::write(ledger.join("store.lock"), "").unwrap();
+        let report = RunReport::new(ReportOutcome::Completed, Trigger::Manual, 0, 180_000);
+        for code in ["catch_limit", "unknown"] {
+            let row = |id, end, label| json!({
+                "session_id": id, "mode": "coastal", "status": "completed",
+                "casts": 3, "catches": 3, "ended_at": end, "stop_reason": label,
+                "meta": {"maa_run_id": "target", "maa_task_id": 31}
+            });
+            let first = row("a", "2026-12-16T10:40:33Z", "体力耗尽");
+            let mut last = row("b", "2026-12-16T10:43:30Z", "local private diagnostic");
+            last["reason_code"] = json!(code);
+            last["reason_value"] = json!(3);
+            std::fs::write(
+                ledger.join("default.json"),
+                json!({"schema_version":1,"days":{"today":{"sessions":[last, first]}}}).to_string(),
+            )
+            .unwrap();
+            let stats = maapetit_account::fishing_report_stats(dir.path(), "target", &[31], None)
+                .await
+                .unwrap();
+            for (lang, expected) in [("zh-CN", "已钓够 3 条"), ("en-US", "Catch target reached (3)")] {
+                let (_, plain, markdown) =
+                    report.render_delivery(&Utc, Some(lang), true, true, Some(&stats), true);
+                for text in [plain, markdown.unwrap()] {
+                    assert_eq!(text.contains(expected), code == "catch_limit", "{text}");
+                    assert!(!text.contains("local private") && !text.contains("体力耗尽"));
+                    assert!(!text.contains("Stamina depleted"));
+                }
+            }
+        }
     }
 
     #[tokio::test]
