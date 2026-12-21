@@ -2,6 +2,9 @@ import notifications from './notifications/en-US';
 import chromeBundle from './chrome/en-US';
 
 export default {
+  tileArt: {
+    title: "Tile Art Planner",
+  },
   ...chromeBundle,
   handbook: {
     plusSuffix: " (Advanced)",

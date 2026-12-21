@@ -2,6 +2,9 @@ import notifications from './notifications/zh-TW';
 import chromeBundle from './chrome/zh-TW';
 
 export default {
+  tileArt: {
+    title: "地磚設計圖",
+  },
   ...chromeBundle,
   handbook: {
     plusSuffix: "（進階）",
