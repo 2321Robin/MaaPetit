@@ -36,7 +36,7 @@ export const agentExplorationFeatures = [
     key: 'AssistAutoEat',
     category: 'explore' as ExplorationCategory,
     label: '自动吃食物',
-    description: '饥饿值为 0 且已配置快捷食物时自动按 Z 吃食物，未配置食物时自动跳过。',
+    description: '力气为 0 且已配置快捷食物时自动按 Z 吃食物，未配置食物时自动跳过。',
     defaultValue: false,
   },
   {
@@ -91,8 +91,8 @@ export const agentExplorationFeatures = [
   {
     key: 'AssistFootprints',
     category: 'claim' as ExplorationCategory,
-    label: '足迹手册自动领取',
-    description: '手动打开足迹手册时自动领取可见常驻卡片与每日绕圈奖励，领完不强制关闭页面。',
+    label: '络米足迹自动领取',
+    description: '手动打开络米足迹时自动领取可见常驻卡片与每日绕圈奖励，领完不强制关闭页面。',
     defaultValue: false,
   },
   {

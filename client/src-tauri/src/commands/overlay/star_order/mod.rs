@@ -184,24 +184,24 @@ async fn schedule(app: AppHandle, generation: Weak<()>, settings: Settings) {
             }
         }
         log::info!(
-            "Star order reminder triggered, muted={}",
+            "StarDash reminder triggered, muted={}",
             MUTED.load(Ordering::Relaxed)
         );
         #[cfg(windows)]
         let bell = show_bell(&app, None).await.unwrap_or_else(|err| {
-            log::warn!("Star order bell: {err}");
+            log::warn!("StarDash bell: {err}");
             None
         });
         if !MUTED.load(Ordering::Relaxed) {
             tauri::async_runtime::spawn_blocking(|| {
                 if let Err(err) = chime::play(70) {
-                    log::warn!("Star order chime: {err}");
+                    log::warn!("StarDash chime: {err}");
                 }
             });
         }
         #[cfg(windows)]
         if let Err(err) = follow_game(&app, bell, now()).await {
-            log::warn!("Star order bell: {err}");
+            log::warn!("StarDash bell: {err}");
         }
     }
 }
@@ -276,7 +276,7 @@ async fn show_bell(
                     loaded.notify_one();
                 }
             })
-            .title("MaaPetit Star Orders")
+            .title("MaaPetit StarDash")
             .visible(false)
             .focused(false)
             .focusable(false)
@@ -302,7 +302,7 @@ async fn show_bell(
     {
         return Err(std::io::Error::new(
             std::io::ErrorKind::TimedOut,
-            "Star order bell load timed out",
+            "StarDash bell load timed out",
         )
         .into());
     }
