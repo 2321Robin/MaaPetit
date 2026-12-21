@@ -48,6 +48,9 @@ as usual. Only the workbench's 自动探索 tab explores, and it says so (``expl
 other run an entry marked to explore is an old 「只解锁」 one, which this version no longer runs:
 with 0 portions it is left out (and said), with portions it is cooked as any other entry.
 
+A dish made only in free cooking (a 什锦 dish) is cooked there, one portion a cook
+(``cooking_free_cook``), with the same quality and star range, chosen ingredients and reserve.
+
 A dish below 掌握 has no batch control on the cooking screen and cooks 1 at a time. The account
 record's proficiency of each dish, or its unlock just now, tells the stove what to expect
 (``bar_expected``); the screen decides (see ``l3.cooking_stove``).
@@ -87,6 +90,8 @@ from maapetit.agent.next.l3 import (
 from maapetit.agent.task_control import TaskStopped
 from maapetit.paths import app_root
 
+from .cooking_free_cook import STOP_REASONS as FREE_STOP_TEXT
+from .cooking_free_cook import FreeCooker
 from .cooking_unlock import FREE_ONLY, LISTED, UnlockData, Unlocker
 
 STOPPED = "任务已停止"
@@ -101,13 +106,14 @@ QUALITY_BLOCK_LIMIT = 3  # dishes in a row stopped by the quality cap end the pl
 DONE = ("portions_reached", "max_rounds_reached", "ingredients_exhausted", "daily_proficiency_full",
         "backpack_full")
 SKIPPED = ("hq_warning_modal", "blue_slot", "purple_slot", "gold_slot", "no_slots", "unknown_slot",
-           "ingredient_choice_failed")
+           "ingredient_choice_failed", "free_cook_skipped")
 FAILED = ("missing_templates", "cooking_ui_not_found", "cooking_ui_closed", "quantity_not_set", "quantity_unknown",
-          "batch_bar_missing", "cook_start_no_response", "hq_confirm_no_response", "round_timeout", "start_stale")
-UNKNOWN = ("cook_start_unknown",)
+          "batch_bar_missing", "cook_start_no_response", "hq_confirm_no_response", "round_timeout", "start_stale",
+          "cook_other_dish")
+UNKNOWN = ("cook_start_unknown", "cook_unverified")
 # Per-dish endings after which the plan moves on to the next dish.
 DISH_DONE = ("portions_reached", "max_rounds_reached", "ingredients_exhausted", "daily_proficiency_full",
-             "ingredient_choice_failed")
+             "ingredient_choice_failed", "free_cook_skipped")
 STOP_TEXT = {
     "portions_reached": "已做够份数",
     "max_rounds_reached": "已完成设定轮数",
@@ -133,6 +139,7 @@ STOP_TEXT = {
     "unknown_slot": "食材槽位的品质没能确认",
     "hq_warning_modal": "出现高品质食材确认框，已取消",
     "hq_confirm_no_response": "确认高品质食材后没有开始烹饪",
+    **FREE_STOP_TEXT,
 }
 
 
@@ -655,7 +662,8 @@ class PlanResult:
 def run_plan(catalog: RecipeCatalogMacros, stove: StoveMacros, show: Callable[..., None], settings: Settings,
              plan: Sequence[PlanEntry], recipes: Recipes, result: PlanResult | None = None, *,
              unlocker: Unlocker | None = None, keep: Mapping[str, Reserve] | None = None,
-             proficiency: Callable[[str], int | None] | None = None, account: Account | None = None) -> PlanResult:
+             proficiency: Callable[[str], int | None] | None = None, account: Account | None = None,
+             free_cooker: FreeCooker | None = None) -> PlanResult:
     """Look up, select and cook each dish of the plan in turn. ``result`` collects the lines as
     dishes finish, so a stop (``TaskStopped``, re-raised) still leaves what was done. An entry to
     unlock first gets its free-cooking step (``Unlocker``); its portions are what to cook after
@@ -663,7 +671,8 @@ def run_plan(catalog: RecipeCatalogMacros, stove: StoveMacros, show: Callable[..
     ``proficiency`` gives a dish's proficiency in the account record (None when not known): with
     an unlock just now, it tells the stove whether to expect the batch bar (``bar_expected``).
     ``account`` gives the inventory record: what each dish uses is taken off it, and the slots
-    left to the game are kept from a reserve through it (``guard_slots``)."""
+    left to the game are kept from a reserve through it (``guard_slots``). ``free_cooker`` cooks
+    the dishes made only in free cooking (without it they are left out)."""
     result = result if result is not None else PlanResult()
     if result.lines is None:
         result.lines = []
@@ -704,8 +713,31 @@ def run_plan(catalog: RecipeCatalogMacros, stove: StoveMacros, show: Callable[..
             catalog.enter_catalog()  # unlocking may end in free cooking; every dish starts from the list
             if unlocked.status == "skipped" or entry.portions <= 0:
                 continue
+        if category == FREE_ONLY and free_cooker is not None:
+            show(f"{title}\n在自由烹饪里做")
+            if entry.unknown:
+                stove.log(f"「{entry.recipe}」第 {'、'.join(str(i + 1) for i in entry.unknown)} 格选的食材暂时认不出，"
+                          "改为自动选最便宜的。")
+            free = free_cooker.run(
+                entry.recipe, entry.portions, tab=recipes.tab, max_quality=settings.max_quality,
+                max_stars=settings.max_stars, choices=entry.choices, keep=keep or {},
+                progress=lambda done, title=title, target=entry.portions: show(
+                    f"{title}\n已做 {done}/{target} 份" if target else f"{title}\n已做 {done} 份"))
+            catalog.enter_catalog()  # every dish starts from the list
+            if not free.stop_reason:
+                lines.append(f"{entry.recipe}：{free.note}，跳过")
+                continue
+            result.rounds += free.portions
+            result.endings.append(free.stop_reason)
+            why = STOP_TEXT.get(free.stop_reason, free.stop_reason)
+            lines.append(f"{entry.recipe}：{free.portions} 份（自由烹饪），{why}" + (f"：{free.note}" if free.note else ""))
+            if free.stop_reason in DISH_DONE:
+                blocked = 0
+                continue
+            result.stop_reason = free.stop_reason
+            break
         if category not in LISTED:
-            lines.append(f"{entry.recipe}：不在菜谱列表里，自动做菜只能探索它，不做份数")
+            lines.append(f"{entry.recipe}：不在菜谱列表里，自动做菜做不了")
             continue
         show(f"{title}\n在菜谱列表里查找")
         if not catalog.select_dish(entry.recipe, category, recipes.names(category)):
@@ -1040,12 +1072,14 @@ class Account:
     def record_stock(self, dish: FreeDish, max_stars: int) -> dict[Stack, int] | None:
         """The inventory record's units ``dish`` may take: each candidate at its slots' ranks, at
         a star level in range (an ingredient's reserve may set its own). None when the record cannot
-        plan on its own: no whole-list scan, a candidate it has no material for, or a candidate
-        with units to keep. A unit placed is never counted again (``counts=False``), so a record
-        ahead of the bag would eat into what a reserve keeps: those dishes read the list first.
-        Stacks the scan left unread are not counted: the plan takes what the record knows is
-        there, the cheapest of that. A stack left unread can only make the record count less than
-        the bag holds (a known stack keeps its own count), so it is no reason to read the list."""
+        plan on its own: no whole-list scan. Left out, so that the plan never takes them from the
+        record: a candidate it has no material for (the scan could not have named it either), and
+        a candidate with units to keep (a unit placed is never counted again, ``counts=False``, so a
+        record ahead of the bag would eat into what the reserve keeps). When what is left cannot
+        fill the dish, the macro reads the list instead. Stacks the scan left unread are not
+        counted: the plan takes what the record knows is there, the cheapest of that (a stack left
+        unread can only make the record count less than the bag holds). A free cooking dish takes
+        hundreds of candidates, so one of them unknown must not send every cook through the list."""
         from maapetit.agent.cuisine_record import MAX_STARS, CuisineRecordError, MaterialIndex, read_record
 
         try:
@@ -1065,11 +1099,9 @@ class Account:
         for name in dict.fromkeys(name for slot in dish.slots for name in slot.candidates):
             ranks = {rank for slot in dish.slots if name in slot.candidates for rank in slot.ranks}
             materials = self._index.materials(name)
-            if not materials:
-                return None
             reserve = dish.reserve(name)
-            if reserve.total > 0 or any(reserve.keep):
-                return None  # units to keep: read what is really there (the screen) instead
+            if not materials or reserve.total > 0 or any(reserve.keep):
+                continue  # unknown, or units to keep: only the screen can say what may be taken
             for material, rank in materials:
                 counts = items.get(str(material))
                 if rank not in ranks or counts is None:
@@ -1117,14 +1149,10 @@ class Account:
         return [names[material] for material in by_material if material not in missing]
 
 
-def _unlocker(catalog: RecipeCatalogMacros, free: FreeCookMacros, stove: StoveMacros,
-              account: Account | None = None) -> Unlocker:
-    """The 探索 step, writing each dish it finds learned into the account record read off the screen."""
+def _recorder(known: Account, data: UnlockData, stove: StoveMacros) -> Callable[[str, bool], None]:
+    """Writes a dish the game knows into the account record: a free-cooking dish into the
+    handbook collection, any other as learned."""
     from maapetit.agent.cuisine_record import mark_collected, mark_unlocked
-
-    known = account or Account(catalog)
-
-    data = UnlockData.load()
 
     def record(name: str, explored: bool) -> None:
         recipe = data.recipes.get(name)
@@ -1133,6 +1161,24 @@ def _unlocker(catalog: RecipeCatalogMacros, free: FreeCookMacros, stove: StoveMa
                 stove.log(f"料理记录还没有图鉴收集（没同步过万象收藏），「{name}」没有记进去。")
             return
         mark_unlocked(known.key(), [name], explored=explored)
+
+    return record
+
+
+def _free_cooker(free: FreeCookMacros, stove: StoveMacros, account: Account) -> FreeCooker:
+    """自动做菜 of the dishes made only in free cooking, over the account record."""
+    data = UnlockData.load()
+    return FreeCooker(free, data, stove.log, collected=account.collected, supply=account.supply,
+                      stock=account.record_stock, consume=account.consume, record=_recorder(account, data, stove))
+
+
+def _unlocker(catalog: RecipeCatalogMacros, free: FreeCookMacros, stove: StoveMacros,
+              account: Account | None = None) -> Unlocker:
+    """The 探索 step, writing each dish it finds learned into the account record read off the screen."""
+    known = account or Account(catalog)
+
+    data = UnlockData.load()
+    record = _recorder(known, data, stove)
 
     return Unlocker(catalog, free, stove, data, record, learned=known.learned, supply=known.supply,
                     collected=known.collected, stock=known.record_stock)
@@ -1155,7 +1201,7 @@ class KitchenParts(Protocol):
 def auto_cook_task(kitchen: KitchenParts, params: Mapping[str, Any]) -> bool:
     """The task ``maapetit.next.auto_cook`` (registered in ``next.wiring``). The selected dish
     uses only ``kitchen.stove``; a plan also takes the recipe list and, for entries to unlock
-    first, free cooking. True when the task completed: every run ended done or skipped by the
+    first and dishes made only in free cooking, free cooking. True when the task completed: every run ended done or skipped by the
     rules (``completed``)."""
     stove = kitchen.stove
     errors: list[str] = []  # values that are there but wrong: nothing is done with them
@@ -1236,12 +1282,15 @@ def auto_cook_task(kitchen: KitchenParts, params: Mapping[str, Any]) -> bool:
                   f"（{QUALITY_DESC.get(settings.max_quality, '')}{_stars_desc(settings.max_stars)}）。")
         catalog = kitchen.catalog
         account = Account(catalog)
-        free = kitchen.free if any(entry.unlock for entry in plan) else None
-        unlocker = _unlocker(catalog, free, stove, account) if free is not None else None
+        exploring = any(entry.unlock for entry in plan)
+        free_only = any(recipes.category.get(entry.recipe) == FREE_ONLY for entry in plan)
+        free = kitchen.free if exploring or free_only else None
+        unlocker = _unlocker(catalog, free, stove, account) if free is not None and exploring else None
+        free_cooker = _free_cooker(free, stove, account) if free is not None and free_only else None
         result = PlanResult(lines=[])
         try:
             run_plan(catalog, stove, show, settings, plan, recipes, result, unlocker=unlocker, keep=keep,
-                     proficiency=account.proficiency, account=account)
+                     proficiency=account.proficiency, account=account, free_cooker=free_cooker)
         except MacroFailed as error:
             stove.log(f"自动做菜未完成：{error}")
             show(f"自动做菜未完成\n{error}")

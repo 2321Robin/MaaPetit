@@ -1997,7 +1997,7 @@ class OptionValueTest(unittest.TestCase):
         seen: dict = {}
 
         def capture(catalog, stove, show, settings, plan, recipes, result, *, unlocker=None, keep=None,
-                    proficiency=None, account=None):
+                    proficiency=None, account=None, free_cooker=None):
             seen.update(plan=plan, unlocker=unlocker, keep=keep, proficiency=proficiency)
             return result
 
@@ -2611,15 +2611,16 @@ class TaskEndingTest(unittest.TestCase):
         "done": ("portions_reached", "max_rounds_reached", "ingredients_exhausted", "daily_proficiency_full",
                  "backpack_full"),
         "skipped": ("hq_warning_modal", "blue_slot", "purple_slot", "gold_slot", "no_slots", "unknown_slot",
-                    "ingredient_choice_failed"),
+                    "ingredient_choice_failed", "free_cook_skipped"),
         "failed": ("missing_templates", "cooking_ui_not_found", "cooking_ui_closed", "quantity_not_set",
                    "quantity_unknown", "batch_bar_missing", "cook_start_no_response", "hq_confirm_no_response",
-                   "round_timeout", "start_stale"),
-        "unknown": ("cook_start_unknown",),
+                   "round_timeout", "start_stale", "cook_other_dish"),
+        "unknown": ("cook_start_unknown", "cook_unverified"),
     }
 
     def test_every_stop_reason_has_one_meaning(self):
-        from maapetit.agent.next.l4.cooking_auto_cook import STOP_TEXT, outcome
+        from maapetit.agent.next.l4.cooking_auto_cook import DONE, FAILED, SKIPPED, STOP_TEXT, UNKNOWN, outcome
+        self.assertEqual(self.ENDINGS, {"done": DONE, "skipped": SKIPPED, "failed": FAILED, "unknown": UNKNOWN})
         classified = {reason: kind for kind, reasons in self.ENDINGS.items() for reason in reasons}
         self.assertEqual(sorted(set(STOP_TEXT) - set(classified)), ["manual_stop"])  # a stop raises TaskStopped
         for reason, kind in classified.items():
@@ -2977,11 +2978,16 @@ class StockRecordTest(unittest.TestCase):
                                                              Stack(rank["苹果"]["30161"], 0, "苹果"): 3})
             self.assertEqual(account.record_stock(dish, 1), {Stack(rank["苹果"]["30161"], 0, "苹果"): 3})  # 2★ out of range
             # Units to keep: the record may be ahead of the bag, and placed units are not counted
-            # again, so the screen is read instead; a star range alone keeps nothing.
+            # again, so that ingredient is left out (the screen is read when the rest cannot fill
+            # the dish); a star range alone keeps nothing.
+            wheat_only = {Stack(rank["奇异小麦"]["30216"], 2, "奇异小麦"): 2}
             kept = FreeDish(dish.name, dish.appliance, dish.slots, (), (), (("苹果", Reserve(keep=(2, 0, 0, 0))),))
-            self.assertIsNone(account.record_stock(kept, 3))
+            self.assertEqual(account.record_stock(kept, 3), wheat_only)
             old = FreeDish(dish.name, dish.appliance, dish.slots, (), (), (("苹果", Reserve(total=2)),))
-            self.assertIsNone(account.record_stock(old, 3))
+            self.assertEqual(account.record_stock(old, 3), wheat_only)
+            # A candidate the scan has no material for is left out, not a reason to read the list.
+            unknown = FreeDish(dish.name, dish.appliance, (dish.slots[0], FreeSlot("水果类", ("苹果", "杏鲍菇"), (0, 1))), ())
+            self.assertEqual(account.record_stock(unknown, 3), account.record_stock(dish, 3))
             ranged = FreeDish(dish.name, dish.appliance, dish.slots, (), (), (("奇异小麦", Reserve(stars=(2,))),))
             self.assertIsNotNone(account.record_stock(ranged, 3))
             # Stacks the scan could not read (usually not even named) only mean the bag may hold
