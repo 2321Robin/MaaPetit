@@ -174,6 +174,8 @@ pub(super) fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         system::is_workstation_locked,
         system::is_autostart,
         system::get_start_instance,
+        system::claim_desktop_startup,
+        system::cancel_desktop_startup,
         system::has_quit_after_run_flag,
         system::restart_app,
         system::restart_as_admin,
