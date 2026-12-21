@@ -57,8 +57,27 @@ const board = $('#board'),
   ctx = board.getContext('2d')
 const form = $('#controls')
 const example = new Image()
-example.src = exampleImageURL
-const exampleReady = example.decode()
+const desktop = location.hash === '#desktop' && window.parent !== window
+const exampleReady = new Promise((resolve) => {
+  if (window.parent === window) {
+    resolve('../favicon.png')
+    return
+  }
+  function receive(event) {
+    if (event.source !== window.parent || event.data?.type !== 'tile-art:example') return
+    window.removeEventListener('message', receive)
+    resolve(event.data.blob instanceof Blob ? URL.createObjectURL(event.data.blob) : null)
+  }
+  window.addEventListener('message', receive)
+}).then(async (url) => {
+  if (!url) throw Error()
+  try {
+    example.src = url
+    await example.decode()
+  } finally {
+    if (url.startsWith('blob:')) URL.revokeObjectURL(url)
+  }
+})
 const state = {
   source: null,
   ids,
@@ -233,10 +252,14 @@ function showSource(img, name) {
 let uploadId = 0
 async function upload(file) {
   if (!file) return
-  if (/\.csv$/i.test(file.name)) {
+  const csv = /\.csv$/i.test(file.name)
+  if (file.size > (csv ? 4 : 16) * 1024 * 1024) {
+    toast(csv ? '逐格清单不能超过 4 MiB' : '图片不能超过 16 MiB')
+    return
+  }
+  if (csv) {
     const id = ++uploadId
     try {
-      if (file.size > 4 * 1024 * 1024) throw Error()
       const model = Beads.readCSV(await file.text(), tiles, code)
       await texReady
       if (id !== uploadId) return
@@ -328,9 +351,15 @@ document.addEventListener('drop', (event) => {
 function publishDropZone() {
   if (window.parent === window) return
   const rect = canDrop() ? dropZone.getBoundingClientRect().toJSON() : null
-  window.parent.postMessage({ type: 'tile-art:drop-zone', rect }, '*')
+  const drag = desktop && canDrop() && !$('#viewer').classList.contains('expanded')
+  window.parent.postMessage({
+    type: 'tile-art:drop-zone', rect,
+    width: drag ? $('#help').getBoundingClientRect().left : 0,
+    height: drag ? $('header').offsetHeight : 0,
+  }, '*')
 }
-new ResizeObserver(publishDropZone).observe(dropZone)
+const layoutObserver = new ResizeObserver(publishDropZone)
+for (const node of [dropZone, $('header'), $('.spacer')]) layoutObserver.observe(node)
 document.querySelectorAll('dialog').forEach((dialog) => {
   new MutationObserver(publishDropZone).observe(dialog, { attributeFilter: ['open'] })
 })
@@ -338,11 +367,21 @@ window.addEventListener('scroll', publishDropZone, { passive: true })
 window.addEventListener('resize', publishDropZone)
 window.addEventListener('message', (event) => {
   if (window.parent === window || event.source !== window.parent) return
-  if (event.data?.type === 'tile-art:theme' && typeof event.data.dark === 'boolean') {
-    document.documentElement.dataset.theme = event.data.dark ? 'dark' : 'light'
+  if (event.data?.type === 'tile-art:layout') {
+    const root = document.documentElement
+    root.dataset.theme = event.data.dark ? 'dark' : 'light'
+    if (desktop) {
+      root.dataset.desktop = ''
+      root.style.setProperty('--caption-width', event.data.right + 'px')
+      root.style.setProperty('--caption-height', event.data.height + 'px')
+    }
+    publishDropZone()
     draw()
     return
   }
+  if (event.data?.type === 'tile-art:link-error') return toast('无法打开链接，请检查系统浏览器')
+  if (event.data?.type === 'tile-art:save-error') return toast('保存失败，请检查文件扩展名或保存位置')
+  if (event.data?.type === 'tile-art:saved') return toast(event.data.saved ? '已保存图纸' : '已取消保存')
   if (!canDrop()) return
   switch (event.data?.type) {
     case 'tile-art:drop-active':
@@ -354,10 +393,18 @@ window.addEventListener('message', (event) => {
       break
     case 'tile-art:drop-error':
       highlightDrop(false)
-      toast('无法读取拖入的图片')
+      toast('请拖入有效图片（不超过 16 MiB）或逐格清单 CSV（不超过 4 MiB）')
       break
   }
 })
+if (desktop) {
+  for (const link of $$('#guide a')) {
+    link.onclick = (e) => {
+      e.preventDefault()
+      window.parent.postMessage({ type: 'tile-art:open', url: link.href }, '*')
+    }
+  }
+}
 publishDropZone()
 async function generate() {
   await texReady
@@ -430,6 +477,7 @@ function materials() {
   if (state.filter !== null) $('#unfilter span').textContent = tiles[state.filter]?.name || state.filter
 }
 function filterBy(key) {
+  if (!state.model) return
   if (typeof key === 'string') state.prints = true
   if (state.plan && key !== null) state.step = typeof key === 'number' ? 'tile' : 'stamp'
   state.filter = key
@@ -461,6 +509,7 @@ function showCell() {
     '第 ' + (Math.floor(i / m.w) + 1) + ' 行 ' + ((i % m.w) + 1) + ' 列  ·  ' + label + overlay
 }
 function reraster() {
+  if (!state.model) return
   $$('[data-step]').forEach((b) => {
     b.setAttribute('aria-pressed', b.dataset.step === state.step)
     b.disabled = b.dataset.step === 'tile' ? !state.model.roads : !state.model.prints
@@ -478,6 +527,7 @@ function reraster() {
   draw()
 }
 function updateView() {
+  if (!state.model) return
   $$('[data-view]').forEach((b) =>
     b.setAttribute('aria-pressed', state.plan === (b.dataset.view === 'plan')),
   )
@@ -574,6 +624,7 @@ board.onwheel = (e) => {
 }
 $('#expand').onclick = () => {
   const full = $('#viewer').classList.toggle('expanded')
+  publishDropZone()
   $('#expand').innerHTML = icon(full ? 'shrink' : 'expand')
   $('#expand').ariaLabel = $('#expand').title = full ? '退出展开' : '展开画布'
   resetZoom()
@@ -629,6 +680,7 @@ board.onpointerleave = () => {
   draw()
 }
 board.onkeydown = (e) => {
+  if (!state.model) return
   const { w, h } = state.model
   const i = Math.max(0, state.pinned)
   const next = {
@@ -657,9 +709,14 @@ function download(blob, name, model) {
     toast('图片生成失败，请尝试缩小画布')
     return
   }
+  const filename = '地砖设计图-' + model.w + 'x' + model.h + '-' + name
+  if (desktop) {
+    window.parent.postMessage({ type: 'tile-art:save', name: filename, blob }, '*')
+    return
+  }
   const link = document.createElement('a')
   link.href = URL.createObjectURL(blob)
-  link.download = '地砖设计图-' + model.w + 'x' + model.h + '-' + name
+  link.download = filename
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 30000)
 }
@@ -726,6 +783,7 @@ $$('[data-file]').forEach(
   (b) =>
     (b.onclick = () => {
       const model = state.model
+      if (!model || $('#export').disabled) return
       if (b.dataset.file === 'csv') exportCSV(model)
       else exportPNG(model, b.dataset.file === 'plan')
     }),

@@ -5,7 +5,6 @@ import clsx from 'clsx';
 import {
   Gamepad2,
   Images,
-  Grid3X3,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
@@ -48,7 +47,6 @@ const HANDBOOK_ITEMS: SidebarNavItem[] = [
 ];
 
 const COMMUNITY_TOOL_ITEMS: SidebarNavItem[] = [
-  { page: 'tileArt', labelKey: 'tileArt.title', fallback: '地砖设计图', icon: Grid3X3 },
   { page: 'aggregator', labelKey: 'redesign.nav.marketShort', fallback: '聚合站', iconSrc: GAME_ICONS.ticket },
   {
     page: 'assist',
@@ -64,6 +62,7 @@ const COMMUNITY_TOOL_ITEMS: SidebarNavItem[] = [
     icon: Images,
     desktopOnly: true,
   },
+  { page: 'tileArt', labelKey: 'tileArt.title', fallback: '地砖设计图', iconSrc: GAME_ICONS.tileArt },
   { page: 'statistics', labelKey: 'redesign.nav.statistics', fallback: '统计', iconSrc: GAME_ICONS.cards },
 ];
 

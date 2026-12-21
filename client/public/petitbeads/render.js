@@ -1,6 +1,5 @@
 const Drawing = (() => {
   const { colors, grass, stamps, light, ink } = Beads
-  const textures = []
   const pitch = 0.85
   const css = (color) => 'rgb(' + color.join(',') + ')'
   function canvas(w, h) {
@@ -11,26 +10,12 @@ const Drawing = (() => {
   }
   const { code } = Beads
   async function load() {
-    // Keep the texture variation but balance the icon lighting for the ground view.
     await Promise.all(
       tiles.map(async ({ tex }, id) => {
         const im = new Image()
         im.src = tex
         await im.decode()
         Terrain.prepare(id, im)
-        const c = canvas(40, 40)
-        const ctx = c.getContext('2d')
-        const inset = [26, 14, 21, 24].includes(id) ? 9 : 0
-        ctx.drawImage(im, inset, inset, 40 - inset * 2, 40 - inset * 2, 0, 0, 40, 40)
-        const data = ctx.getImageData(0, 0, 40, 40)
-        const p = data.data,
-          mean = [0, 0, 0]
-        for (let i = 0; i < p.length; i += 4) for (let j = 0; j < 3; j++) mean[j] += p[i + j] / 1600
-        const strength = [3, 9, 12, 13].includes(id) ? 0.68 : 0.47
-        for (let i = 0; i < p.length; i += 4)
-          for (let j = 0; j < 3; j++) p[i + j] = colors[id][j] + (p[i + j] - mean[j]) * strength
-        ctx.putImageData(data, 0, 0)
-        textures[id] = c
       }),
     )
   }
@@ -92,33 +77,6 @@ const Drawing = (() => {
       }
     }
   }
-  function tileAt(model, x, y) {
-    return x >= 0 && y >= 0 && x < model.w && y < model.h ? model.cells[y * model.w + x].tile : -1
-  }
-  function tile(ctx, model, id, col, row, s) {
-    const x = col * s,
-      y = row * s
-    ctx.drawImage(textures[id], x, y, s, s)
-    // Continuous roads share an outside trim, unlike the dotted checker tiles.
-    if ([26, 14, 21, 24].includes(id)) {
-      const borders = [
-        tileAt(model, col, row - 1),
-        tileAt(model, col + 1, row),
-        tileAt(model, col, row + 1),
-        tileAt(model, col - 1, row),
-      ]
-      ctx.save()
-      ctx.translate(x + s / 2, y + s / 2)
-      for (const neighbor of borders) {
-        if (neighbor !== id) {
-          ctx.fillStyle = id === 26 ? '#a19b88' : '#f9c57999'
-          ctx.fillRect(-s * 0.5, -s * 0.43, s, s * 0.075)
-        }
-        ctx.rotate(Math.PI / 2)
-      }
-      ctx.restore()
-    }
-  }
   function matches(c, filter) {
     return filter === null || c.tile === filter || stamps[c.stamp]?.name === filter
   }
@@ -127,10 +85,9 @@ const Drawing = (() => {
     const s = Math.min(plan ? 56 : 40, Math.floor(4800 / Math.max(w, h)))
     const out = canvas(w * s, h * s),
       ctx = out.getContext('2d')
-    const daylight = !plan && lighting !== 'classic'
     if (!plan) {
-      if (!daylight || model.roads !== w * h) lawn(ctx, w, h, s)
-      if (daylight) Terrain.draw(ctx, model, s)
+      if (model.roads !== w * h) lawn(ctx, w, h, s)
+      Terrain.draw(ctx, model, s)
     }
     for (let i = 0; i < cells.length; i++) {
       const c = cells[i],
@@ -140,8 +97,7 @@ const Drawing = (() => {
         y = row * s
       const id = plan && layer === 'stamp' ? -1 : c.tile
       if (!plan) {
-        if (!daylight && id >= 0) tile(ctx, model, id, col, row, s)
-        if (prints && c.stamp >= 0) stamp(ctx, c.stamp, x, y, s, daylight ? '#fffddfea' : css(ink))
+        if (prints && c.stamp >= 0) stamp(ctx, c.stamp, x, y, s, '#fffddfea')
       } else {
         const hasStamp = layer !== 'tile' && c.stamp >= 0
         ctx.fillStyle = id >= 0 ? css(colors[id]) : hasStamp ? '#476359' : '#fbfdfa'
@@ -166,7 +122,7 @@ const Drawing = (() => {
         }
       }
     }
-    if (daylight) Terrain.light(ctx, lighting)
+    if (!plan) Terrain.light(ctx, lighting)
     if (filter !== null) {
       ctx.fillStyle = '#f2f7f2d9'
       cells.forEach((c, i) => {

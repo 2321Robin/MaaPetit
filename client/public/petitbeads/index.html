@@ -6,7 +6,6 @@
     <title>地砖设计图</title>
     <link rel="stylesheet" href="style.css" />
     <script defer src="tiles.js"></script>
-    <script defer src="example.js"></script>
     <script defer src="engine.js"></script>
     <script defer src="asphalt.js"></script>
     <script defer src="terrain.js"></script>
@@ -21,7 +20,7 @@
         <div class="spacer"></div>
         <button id="help" class="guide"><i data-i="book"></i><span>使用指南</span></button>
         <div class="menuAnchor">
-          <button id="export" class="primary" aria-expanded="false">
+          <button id="export" disabled class="primary" aria-expanded="false">
             <i data-i="download"></i>导出图纸<i data-i="down"></i>
           </button>
           <div id="exports" class="menu" hidden>
@@ -121,7 +120,6 @@
             <div id="lights" class="menu" hidden>
               <button data-light="sun">日照</button>
               <button data-light="soft">柔光</button>
-              <button data-light="classic">旧版配色</button>
               <label class="toggle"><input id="prints" type="checkbox" checked />显示印花</label>
             </div>
           </div>
@@ -174,7 +172,7 @@
       <ol>
         <li>
           <b>上传图片并测量空地</b>按游戏网格数出最大宽度和高度，各填 1–160
-          格。图片会等比缩放并居中，多余位置和透明部分留空。支持拖入图片或粘贴截图。已有逐格清单时可直接导入 CSV，按原位置恢复图纸。
+          格。图片会等比缩放并居中，多余位置和透明部分留空。支持拖入图片（最大 16 MiB）或逐格清单 CSV（最大 4 MiB），也可以粘贴截图。已有逐格清单时可直接导入 CSV，按原位置恢复图纸。
         </li>
         <li>
           <b>选择铺设模式，再点「生成预览」</b
@@ -182,7 +180,7 @@
         </li>
         <li>
           <b>对照游戏中的地砖</b
-          >在效果预览上方的光照菜单里切换日照、柔光或旧版配色。关闭「显示印花」可单看地砖。光照和印花开关仅影响预览及效果图导出，不改变铺设清单。
+          >在效果预览上方的光照菜单里切换日照或柔光。关闭「显示印花」可单看地砖。光照和印花开关仅影响预览及效果图导出，不改变铺设清单。
         </li>
         <li>
           <b>从左上角第 1 行、第 1 列开始</b

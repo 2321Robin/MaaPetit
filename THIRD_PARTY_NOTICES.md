@@ -38,4 +38,6 @@ JS 和 Rust 依赖的精确版本见 `client/pnpm-lock.yaml` 和 `client/src-tau
 
 ## PetitPlanet-TileArt
 
-The embedded [PetitBeads](https://github.com/Fortypercents/PetitBeads) planner uses the tile catalog and reference textures from [PetitPlanet-TileArt](https://github.com/xShadowMoon/PetitPlanet-TileArt). Its MIT notice is retained in [licenses/PetitPlanet-TileArt.txt](licenses/PetitPlanet-TileArt.txt). Game artwork and marks remain the property of their respective rights holders.
+地砖设计图移植自 [PetitBeads](https://github.com/Fortypercents/PetitBeads)，地砖名称及参考纹理来自 [PetitPlanet-TileArt](https://github.com/xShadowMoon/PetitPlanet-TileArt)，贴图已转为 WebP。MIT 许可声明见 [licenses/PetitPlanet-TileArt.txt](licenses/PetitPlanet-TileArt.txt)。
+
+默认示例复用 MaaPetit 仓库已有的站点图标 (`client/public/favicon.png`)，对应的项目图标为 `resource/icon.png`。游戏美术素材与标识的权利归各自权利人所有。

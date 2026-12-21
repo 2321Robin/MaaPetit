@@ -24,8 +24,7 @@ const Terrain = (() => {
     patch.width = patch.height = 64
     const ctx = patch.getContext('2d')
     const inset = [26, 14, 21, 24].includes(id) ? 9 : [2, 0].includes(id) ? 6 : 0
-    const extent = 40 - 2 * inset
-    ctx.drawImage(image, inset, inset, extent, extent, 0, 0, 64, 64)
+    ctx.drawImage(image, inset, inset, image.naturalWidth - 2 * inset, image.naturalHeight - 2 * inset, 0, 0, 64, 64)
     const samples = ctx.getImageData(0, 0, 64, 64)
     const p = samples.data,
       mean = [0, 0, 0]

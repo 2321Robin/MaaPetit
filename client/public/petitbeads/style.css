@@ -1290,3 +1290,30 @@ li b {
 [data-theme='dark'] #toast {
   background: #315748;
 }
+
+/* Share one header with the host window. The drag surface covers only its title. */
+[data-desktop] header {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  padding-right: var(--caption-width);
+}
+[data-desktop] .top {
+  height: max(56px, var(--caption-height));
+  gap: 14px;
+}
+[data-desktop] .brand {
+  white-space: nowrap;
+  font-size: 22px;
+}
+[data-desktop] .expanded {
+  top: max(56px, var(--caption-height));
+}
+@media (max-width: 960px) {
+  [data-desktop] .subtitle { display: none; }
+}
+@media (max-width: 720px) {
+  [data-desktop] .guide span { display: none; }
+  [data-desktop] .top { gap: 8px; }
+  [data-desktop] .brand { font-size: 18px; }
+}
