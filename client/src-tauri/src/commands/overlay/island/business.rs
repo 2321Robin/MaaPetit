@@ -20,6 +20,20 @@ pub(super) fn frame(o: &FishingOverlayOptions) -> Option<Capsule> {
     from_source(o, o.native_summary.as_ref()?).map(|(f, _)| f)
 }
 
+#[cfg(test)]
+pub(super) fn compose_for_test(
+    host: &mut Host,
+    o: &FishingOverlayOptions,
+    f: Capsule,
+    data: &serde_json::Value,
+) -> Option<Capsule> {
+    compose(host, o, f, data, Vec::new())
+}
+
+fn is_rich_scene(scene: &str) -> bool {
+    matches!(scene, "fish" | "beachcombing")
+}
+
 fn from_source(
     o: &FishingOverlayOptions,
     input: &serde_json::Value,
@@ -44,7 +58,7 @@ fn from_source(
         };
         f.height = if metrics.is_empty() { 42 } else { 82 };
         f.panel = Some(Panel::Harvest { metrics });
-    } else if input["scene"] != "fish" {
+    } else if !is_rich_scene(input["scene"].as_str().unwrap_or_default()) {
         return None;
     }
     Some((f, rows))
@@ -80,9 +94,10 @@ pub(in crate::commands::overlay) fn tick(
         host.hide();
         return Some(o.watch_harvest);
     };
-    let fish = config["scene"] == "fish";
-    let data = if fish {
-        host.switch_scene("fish");
+    let scene = config["scene"].as_str().unwrap_or_default();
+    let rich = is_rich_scene(scene);
+    let data = if rich {
+        host.switch_scene(scene);
         let Some(frame) = feed.update(o, host.input.analysis, config, changed) else {
             host.release_surface();
             return Some(true);
@@ -143,7 +158,7 @@ pub(in crate::commands::overlay) fn tick(
         f.drawer = None;
         f.height = 115;
     } else {
-        if fish {
+        if rich {
             if let Some(packet) = feed.telemetry() {
                 maapetit_island::data::live::apply(&mut f, packet, &config["words"]);
             }
@@ -196,9 +211,10 @@ fn compose(
         );
         let source = data;
         if host.input.expanded {
-            let fish = scene == "fish";
+            let rich = is_rich_scene(scene);
+            let beach = scene == "beachcombing";
             let analysis = &source["analysis"];
-            let tab = if fish {
+            let tab = if rich {
                 analysis["tab"].as_u64().unwrap_or(0).min(3) as usize
             } else {
                 0
@@ -207,14 +223,14 @@ fn compose(
                 host.versions = Default::default();
             }
             let harvest_tabs;
-            let tabs = if fish {
+            let tabs = if rich {
                 &source["tabs"]
             } else {
                 harvest_tabs =
                     serde_json::json!([{"title":source["metricLabels"][0], "rows":rows}]);
                 &harvest_tabs
             };
-            let controls = if fish {
+            let controls = if rich {
                 ["实时趋势", "场次对比", "版本对比", "策略分析"]
                     .iter()
                     .enumerate()
@@ -229,7 +245,7 @@ fn compose(
                     .collect()
             };
             let pair = if tab == 1 {
-                host.comparison.project(&analysis["pair"])
+                host.comparison.project_for(&analysis["pair"], beach)
             } else {
                 host.comparison = Default::default();
                 None
@@ -261,7 +277,7 @@ fn compose(
             if matches!(tab, 2 | 3) {
                 host.input.offset = offset;
             }
-            if let Some(drawer) = f.drawer.as_mut().filter(|_| fish) {
+            if let Some(drawer) = f.drawer.as_mut().filter(|_| rich) {
                 if tab == 0 {
                     let labels = |key: &str, limit: usize| {
                         source[key]
@@ -279,8 +295,35 @@ fn compose(
                     drawer.trend = numbers(&source["trend"], 0, 10);
                     drawer.hidden = host.input.hidden;
                     drawer.point = host.input.point;
-                    drawer.filters = vec![tabs[0]["title"].as_str().unwrap_or("鱼种").to_owned()];
-                    f.height += 188;
+                    drawer.filters = vec![tabs[0]["title"]
+                        .as_str()
+                        .unwrap_or(if beach { "物种" } else { "鱼种" })
+                        .to_owned()];
+                    if let Ok(mut sp) =
+                        serde_json::from_value::<maapetit_island::SpeciesPanel>(source["speciesPanel"].clone())
+                    {
+                        let active_filter = host.input.analysis.species_filter.min(3);
+                        sp.filter = active_filter;
+                        sp.items.retain(|item| match active_filter {
+                            1 => item.radiant,
+                            2 => !item.radiant && item.rarity == "gold",
+                            3 => !item.radiant && item.rarity == "purple",
+                            _ => true,
+                        });
+                        sp.total_rows = sp.items.len().div_ceil(2);
+                        host.input.offset = offset.min(sp.total_rows.saturating_sub(5));
+                        sp.offset = host.input.offset;
+                        sp.items = sp
+                            .items
+                            .into_iter()
+                            .skip(sp.offset * 2)
+                            .take(10)
+                            .collect();
+                        drawer.species = Some(sp);
+                        f.height = 520;
+                    } else {
+                        f.height += 188;
+                    }
                 } else {
                     drawer.filters = analysis["filters"]
                         .as_array()
@@ -294,9 +337,18 @@ fn compose(
                         drawer.history = serde::Deserialize::deserialize(&analysis["history"]).ok();
                         f.height = if host.input.extra { 594 } else { 520 };
                     } else if tab == 2 {
-                        drawer.versions = host
-                            .versions
-                            .visible(&analysis["versions"], &mut host.input.offset);
+                        let modes = analysis["modes"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|v| v.as_str().map(str::to_owned))
+                            .collect();
+                        drawer.versions = host.versions.visible_for(
+                            &analysis["versions"],
+                            &mut host.input.offset,
+                            beach,
+                            modes,
+                        );
                         if drawer.versions.is_some() {
                             f.height = 520;
                             drawer.mode = analysis["mode"].as_u64().unwrap_or_default() as usize;
