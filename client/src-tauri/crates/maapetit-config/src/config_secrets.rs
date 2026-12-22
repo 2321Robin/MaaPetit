@@ -3,6 +3,7 @@
 mod fields;
 pub(crate) mod proxy;
 mod seal;
+pub(crate) mod publication;
 use crate::keychain::{normalize_project, CredentialStore};
 use crate::redact::remove_legacy_webhooks;
 use aes_gcm::{
