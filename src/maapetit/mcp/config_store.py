@@ -143,8 +143,46 @@ def _remove_legacy_webhooks(config):
         notification["delivery"]["enable"] = False
 
 
+def _check_backup_inputs(config):
+    """Use the editor's imported option schema for every persisted task container."""
+    definitions = None
+    for options in _option_groups(config):
+        for key, saved in options.items():
+            if not isinstance(saved, dict) or not saved.get("values"):
+                continue
+            if definitions is None:
+                definitions = mcp.load_interface()["options"]
+            names = mcp._password_field_names(definitions.get(key))
+            encrypted = saved.get("encryptedValues")
+            if isinstance(encrypted, dict):
+                names.update(encrypted)
+            inputs = saved["values"]
+            if names and (not isinstance(inputs, dict) or any(inputs.get(name) not in ("", None) for name in names)):
+                raise ToolError("旧配置含未迁移的密码输入，请先在桌面端检查并迁移。已移除的选项需使用匹配的版本处理。")
+
+
+def _option_groups(config):
+    # Match the host's migration scope. Future channel data is opaque.
+    if not isinstance(config, dict):
+        return
+    if isinstance(config.get("globalOptionValues"), dict):
+        yield config["globalOptionValues"]
+    for container in ("instances", "recentlyClosed"):
+        instances = config.get(container)
+        if not isinstance(instances, list):
+            continue
+        for instance in instances:
+            tasks = instance.get("tasks") if isinstance(instance, dict) else None
+            if isinstance(tasks, list):
+                for task in tasks:
+                    if isinstance(task, dict) and isinstance(task.get("optionValues"), dict):
+                        yield task["optionValues"]
+
+
 def _prepare_backup(value, parent=""):
     """Keep local v2 envelopes for rollback, never copy legacy secrets."""
+    if not parent:
+        _check_backup_inputs(value)
     if isinstance(value, list):
         for item in value:
             _prepare_backup(item, parent)
