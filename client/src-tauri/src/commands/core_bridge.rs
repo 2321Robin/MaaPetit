@@ -1085,10 +1085,12 @@ pub async fn get_github_release_by_version(
     owner: String,
     repo: String,
     target_version: String,
-    proxy_url: Option<String>,
     custom_mirrors: Option<Vec<String>>,
     custom_mirrors_only: Option<bool>,
 ) -> Result<Option<GitHubRelease>, GitHubFetchError> {
+    let proxy_url = state
+        .update_proxy()
+        .map_err(|message| GitHubFetchError::InvalidResponse { message })?;
     maapetit_update::get_github_release_by_version(
         &state,
         owner,
@@ -1106,10 +1108,12 @@ pub async fn get_github_releases(
     state: State<'_, Arc<AppConfigState>>,
     owner: String,
     repo: String,
-    proxy_url: Option<String>,
     custom_mirrors: Option<Vec<String>>,
     custom_mirrors_only: Option<bool>,
 ) -> Result<Vec<GitHubRelease>, GitHubFetchError> {
+    let proxy_url = state
+        .update_proxy()
+        .map_err(|message| GitHubFetchError::InvalidResponse { message })?;
     maapetit_update::get_github_releases(
         &state,
         owner,
@@ -1124,6 +1128,7 @@ pub async fn get_github_releases(
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn download_file(
+    state: State<'_, Arc<AppConfigState>>,
     app: tauri::AppHandle,
     url: String,
     save_path: String,
@@ -1133,6 +1138,7 @@ pub async fn download_file(
     custom_mirrors: Option<Vec<String>>,
     custom_mirrors_only: Option<bool>,
 ) -> Result<DownloadResult, String> {
+    let proxy_url = state.desktop_update_proxy(proxy_url, maapetit_update::is_official_asset(&url))?;
     maapetit_update::download_file(
         move |progress| {
             use tauri::Emitter;
