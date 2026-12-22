@@ -33,9 +33,7 @@ Apple Silicon Mac 可使用 **macOS 14+ 运行包**（`MaaPetit-v*-macos-aarch64
 
 [已有 Mirror酱 CDK？前往 Mirror酱高速下载 →](https://mirrorchyan.com/zh/projects?rid=MaaPetit&source=maapetit_readme)
 
-首次配置请看[快速开始与安装](docs/zh-cn/manual/quick-start.md)
-画面设置：按游戏比例选择 16:9 窗口或 16:10 全屏配置，并核对按键与任务预设。开启了系统 HDR 的设备无需手动关闭 HDR，客户端默认通过 Windows WGC FP16 采集与 GPU 色调映射自动还原色彩（详见[连接、画面与 HDR](docs/zh-cn/manual/connection.md)）。
-更新：软件内置 Mirror酱 与 GitHub（含自定义镜像站）在线增量更新。
+首次配置请看[快速开始与安装](docs/zh-cn/manual/quick-start.md)，按游戏比例选择 16:9 窗口或 16:10 全屏配置，并核对按键与任务预设。开启了系统 HDR 的设备无需手动关闭 HDR，客户端默认通过 Windows WGC FP16 采集与 GPU 色调映射自动还原色彩（详见[连接、画面与 HDR](docs/zh-cn/manual/connection.md)）。软件内置 Mirror酱 与 GitHub（含自定义镜像站）在线增量更新。
 
 ## 功能一览
 
@@ -112,7 +110,7 @@ Apple Silicon Mac 可使用 **macOS 14+ 运行包**（`MaaPetit-v*-macos-aarch64
 - 💬 **用户 QQ 群**：**1131051992**（1 群） / **1139251633**（2 群） / **1129074063**（3 群） / **1140330401**（4 群） / **633120135**（5 群）  
   日常使用问题、功能建议、实机截图反馈与闲聊交流，加入其中任意一个即可。
 - 👨‍💻 **开发 QQ 群**：**1136899996**  
-  仅用于技术讨论、代码贡献与开发调试，日常使用问题请前往用户群。
+  仅用于技术讨论、代码贡献与开发调试，日常使用问题请前往用户交流群。
 
 也可以直接提交 [GitHub Issue](https://github.com/architect9331/MaaPetit/issues) 反馈问题或建议。
 
