@@ -89,6 +89,14 @@ class SlotChoice:
         return next((tab for known, tab in self.tabs if known == name), 0)
 
 
+@dataclass(frozen=True)
+class Survey:
+    """One round's list reading. A position is only a hint, never a click target."""
+
+    tab: int
+    stacks: tuple[Stack, ...]
+
+
 @dataclass
 class SlotPlan:
     """A chosen slot during one ``cook``: what the list showed and which stack fed it last."""
@@ -100,6 +108,7 @@ class SlotPlan:
     apart: tuple[int, ...] = ()  # other slots that hold the ingredient to other star levels
     left: int = 0  # units that stack may still give after the rounds cooked from it (less where a reserve holds back)
     shared: bool = False  # the ingredient is chosen for another slot too
+    survey: Survey | None = None
     out: bool = False  # the list showed no unit of the ingredient this slot may use (another ingredient could)
 
 
@@ -308,6 +317,8 @@ class SlotMacros:
         since a list that shows what is left drops once the first slot is filled, and one that
         does not would let each slot take the same units of a level."""
         try:
+            if budget is None:
+                plan.survey = None
             return self._prepare(plan, want, max_rank, need, max_stars, uses=uses, budget=budget)
         except DetectionFailed as error:  # the picture kept going out of date: nothing old was clicked
             return 0, str(error)
@@ -442,18 +453,21 @@ class SlotMacros:
                 return True
             return tab != 0 and show(0)
 
-        tab = choice.tab(choice.name)
+        tab = plan.survey.tab if plan.survey is not None else choice.tab(choice.name)
         if not show(tab):
             return "食材列表没能切换分类", 0
-        stacks = self._survey(choice, tab, held)
-        if not stacks and shown[0] != 0 and show(0):
-            stacks = self._survey(choice, 0, held)
-        tab = shown[0] if shown[0] is not None else 0
-        if not stacks:
+        if plan.survey is None:
+            tab = shown[0] or 0
+            scanned = self._survey(choice, tab, held)
+            if not scanned and tab != 0 and show(0):
+                tab = 0
+                scanned = self._survey(choice, tab, held)
+            plan.survey = Survey(tab, tuple(scanned))
+        if not plan.survey.stacks:
             plan.stock, plan.out = 0, True
             return f"食材列表里没有找到「{choice.name}」", 0
         reserve = choice.reserve
-        stock = read_stock(stacks, max_rank=max_rank, max_stars=max_stars, reserve=reserve)
+        stock = read_stock(plan.survey.stacks, max_rank=max_rank, max_stars=max_stars, reserve=reserve)
         scope = "品质范围" if max_stars >= 3 and reserve.stars is None else "品质和星级范围"
         if stock.problem == "out_of_range":
             plan.stock, plan.out = 0, True

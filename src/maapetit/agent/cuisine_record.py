@@ -339,6 +339,83 @@ def replace_inventory(key: str, items: Mapping[str, list[int]], *, root: Path | 
     return record
 
 
+def merge_inventory_levels(key: str, readings: Mapping[str, Mapping[int, int]], *, root: Path | None = None) -> None:
+    """Refresh just the levels read in a cooking picker, without replacing a full scan.
+
+    Level 0 means a material without stars. A new account gets a partial inventory.
+    Unseen levels keep their counts, including any older carried levels.
+    """
+    if not readings:
+        return
+    with _store_lock(root):
+        record = read_record(key, root)
+        stamp = _now()
+        inventory: dict[str, Any] | None = record.get("inventory")
+        if inventory is None:
+            inventory = {"items": {}, "coverage": "partial", "source": "scan", "updated_at": stamp}
+            record["inventory"] = inventory
+        if not isinstance(inventory, dict):
+            raise CuisineRecordError("库存记录格式无效。")
+        items = inventory.get("items")
+        carried = inventory.get("carried", {})
+        if not isinstance(items, dict) or not isinstance(carried, dict):
+            raise CuisineRecordError("库存记录格式无效。")
+        pending = clean_unresolved(inventory.get("unresolved", ()))
+        unread = inventory.get("unread_levels", {})
+        if not isinstance(unread, dict):
+            raise CuisineRecordError("库存未盘点星级格式无效。")
+        for material, levels in readings.items():
+            expected = {0} if 0 in levels else set(range(1, MAX_STARS + 1))
+            size = len(expected)
+            counts = _counts(items.get(material))
+            older = _counts(carried.get(material))
+            if not levels or not expected.issuperset(levels) or (material in items and
+                    (counts is None or len(counts) != size)):
+                raise CuisineRecordError("库存星级与食材不匹配。")
+            # Only real scan failures belong in unresolved. Full scans confirm absent
+            # materials as zero. Partial picker rows need a separate presence marker.
+            pending = [entry for entry in pending if entry.get("material") != material
+                       or (entry["stars"] not in levels and levels.keys() != expected)]
+            missing = set(unread.get(material, ()))
+            if counts is None:
+                counts = [0] * size
+                if inventory.get("coverage") == "partial":
+                    missing = expected.copy()
+            missing.difference_update(levels)
+            if missing:
+                unread[material] = sorted(missing)
+            else:
+                unread.pop(material, None)
+            for level, count in levels.items():
+                index = level - 1 if level else 0
+                counts[index] = count
+                if older and len(older) == size:
+                    older[index] = 0
+            items[material] = counts
+            if older is not None:
+                if any(older):
+                    carried[material] = older
+                else:
+                    carried.pop(material, None)
+        inventory["items"] = clean_inventory_items(items)
+        if unread:
+            inventory["unread_levels"] = unread
+        else:
+            inventory.pop("unread_levels", None)
+        if pending:
+            inventory["unresolved"] = pending
+        else:
+            inventory.pop("unresolved", None)
+        if not carried:
+            inventory.pop("carried", None)
+            inventory.pop("carried_at", None)
+        inventory["updated_at"] = stamp
+        record["updated_at"] = stamp
+        path = record_path(key, root)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_json(path, record)
+
+
 def consume_inventory(key: str, used: Mapping[str, Mapping[int, int]], *, root: Path | None = None) -> list[str]:
     """Take what cooking used off one account's inventory, under the store lock.
 

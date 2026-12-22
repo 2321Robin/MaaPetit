@@ -9,7 +9,7 @@ import type { CuisineInventory } from '@/services/cuisineRecordService';
 import { cookingDetails, cookingItems } from '@/utils/handbookCooking';
 import { CUISINE_RECIPES, type CuisineRecipe, type DishCategoryId } from '@/utils/cuisineRecipes';
 import type { RecipeStatusInfo } from '@/utils/cuisineRecipeStatus';
-import { starSlots } from '@/utils/cuisineInventory';
+import { isPartial, mayBe, starSlots } from '@/utils/cuisineInventory';
 import { readPlanOption, readReserveOption } from '@/utils/cookingPlanOption';
 import { isGroupRef, type GroupMembers } from '@/utils/ingredientGroups';
 
@@ -113,6 +113,24 @@ export const DEFAULT_EXPLORE_PLAN: AutoCookPlan = { ...DEFAULT_AUTO_COOK_PLAN, m
 const recipeById = new Map(CUISINE_RECIPES.map((recipe) => [recipe.id, recipe]));
 const QUALITY_RANK: Record<AutoCookQuality, number> = { white: 0, blue: 1, purple: 2, gold: 3 };
 
+/** 完整扫描缺项即为 0。部分盘点缺项、旧库存和未读清的格子都无法证明没有库存。 */
+function readLevel(inventory: CuisineInventory, id: string, level: ReserveLevel): boolean {
+  if (isPartial(inventory) && (!inventory.items[id]?.length
+      || inventory.unread_levels?.[id]?.includes(level)
+      || inventory.carried?.[id]?.[Math.max(0, level - 1)])) return false;
+  return !inventory.unresolved?.some((stack) =>
+    (!stack.stars || stack.stars === level) && mayBe(stack, id));
+}
+
+/** 确认缺料或显示 0 才需要完整读数。已读到的正数可以直接显示。 */
+export function hasStockReading(inventory: CuisineInventory | null, material: string | SlotPick, limits: StockLimits = {}): boolean {
+  if (!inventory) return false;
+  const pick = typeof material === 'string' ? { id: material } : material;
+  const value = pickReserve(pick, limits);
+  return value === null || reserveLevels(pick.id).every((level) =>
+    !levelAllowed(level, value, limits.maxStars) || readLevel(inventory, pick.id, level));
+}
+
 /** 一种食材所有星级合计的库存 */
 export function totalStock(inventory: CuisineInventory | null, id: string): number {
   return (inventory?.items[id] ?? []).reduce((sum, count) => sum + count, 0);
@@ -125,13 +143,17 @@ export function reserveLevels(id: string): ReserveLevel[] {
 
 /**
  * 一种食材在库存记录里的星级和每级的数量（只算扫描读到的）：记录按 1★、2★、3★ 存三个数，
- * 没有星级的食材只有一个数，算作星级 0；记录里没有这种食材时按它有的星级，都是 0。
+ * 没有星级的食材只有一个数，算作星级 0。未读的星级不参与估算。
  */
 function levelCounts(inventory: CuisineInventory | null, id: string): [ReserveLevel, number][] {
   const counts = inventory?.items[id] ?? [];
-  if (counts.length === 3) return counts.map((count, index) => [(index + 1) as ReserveLevel, count]);
-  if (counts.length) return [[NO_STAR_LEVEL, counts.reduce((sum, count) => sum + count, 0)]];
-  return reserveLevels(id).map((level) => [level, 0]);
+  if (!inventory) return [];
+  if (!counts.length) return reserveLevels(id).filter((level) => readLevel(inventory, id, level))
+    .map((level) => [level, 0]);
+  const levels: [ReserveLevel, number][] = counts.length === 3
+    ? counts.map((count, index) => [(index + 1) as ReserveLevel, count])
+    : [[NO_STAR_LEVEL, counts.reduce((sum, count) => sum + count, 0)]];
+  return levels.filter(([level, count]) => count > 0 || readLevel(inventory, id, level));
 }
 
 /** 这个星级能不能用：没有星级的总能用；有星级的按这种食材自己的星级范围，没设时按全局上限 */
@@ -198,6 +220,7 @@ export function reserveStock(
     const inside = levelAllowed(level, value, limits.maxStars);
     return { level, have, keep, allowed: inside, usable: inside ? Math.max(0, have - keep) : 0, over: inside && keep > have };
   });
+  if (!levels.length) return null;
   let usable = levels.reduce((sum, level) => sum + level.usable, 0);
   if (legacy > 0) usable = Math.max(0, Math.min(usable, levels.reduce((sum, level) => sum + level.have, 0) - legacy));
   return { levels, usable: qualityOut ? 0 : usable, qualityOut };
@@ -220,15 +243,18 @@ export type LevelStock = readonly (readonly [level: ReserveLevel, count: number]
  * 一格里每个星级能用几个：食材组给这种食材设了星级上限时，和保留数量里设的星级范围两边都要满足，
  * 不再看「默认可用星级」；旧格式的保留数量不分星级，没法再限，算没有（智能体也不用它）。
  */
+function pickReserve({ id, maxStars }: SlotPick, limits: StockLimits): ReserveValue | null | undefined {
+  const own = limits.reserve?.[id];
+  if (maxStars === undefined || reserveLevels(id)[0] === NO_STAR_LEVEL) return own;
+  if (own !== undefined && isLegacyReserve(own) && own > 0) return null;
+  const entry = entryOf(own);
+  const stars = AUTO_COOK_STARS.filter((level) => level <= maxStars && (!entry.stars?.length || entry.stars.includes(level)));
+  return stars.length ? { stars, keep: entry.keep } : null;
+}
+
 export function pickLevels(inventory: CuisineInventory | null, pick: SlotPick, limits: StockLimits = {}): LevelStock {
-  let own = limits.reserve?.[pick.id];
-  if (pick.maxStars !== undefined && reserveLevels(pick.id)[0] !== NO_STAR_LEVEL) {
-    if (own !== undefined && isLegacyReserve(own) && own > 0) return [];
-    const entry = entryOf(own);
-    const stars = AUTO_COOK_STARS.filter((level) => level <= pick.maxStars! && (!entry.stars?.length || entry.stars.includes(level)));
-    if (!stars.length) return [];
-    own = { stars, keep: entry.keep };
-  }
+  const own = pickReserve(pick, limits);
+  if (own === null) return [];
   const stock = reserveStock(inventory, pick.id, own, limits);
   if (!stock || stock.qualityOut) return [];
   if (own !== undefined && isLegacyReserve(own) && own > 0) return [[NO_STAR_LEVEL, stock.usable]];
@@ -529,7 +555,7 @@ export function autoCookParams(plan: AutoCookPlan, explore = false): Record<stri
  * 做得出 k 份当且仅当任取几格，它们能用的食材库存合计都不少于 k × 格数，所以最多能做的份数是
  * 每组槽位「能用的食材库存合计 ÷ 格数」向下取整的最小值。槽位最多 4 格，只有 15 组，
  * 结果是精确的（不会像逐份贪心那样低估几格共用的食材），也不随库存和候选数指数增长。
- * 先去掉库存为 0 的候选，有一格没有可用的食材时直接返回 0。
+ * 部分盘点时只用已读数估算；若做不出一份且瓶颈可能来自未读材料，则不显示估算。
  */
 export function estimateServings(
   recipe: CuisineRecipe,
@@ -537,6 +563,7 @@ export function estimateServings(
   limits: StockLimits = {},
   materials: readonly SlotMaterials[] = [],
   cap = 999,
+  bound: 'known' | 'possible' = 'known',
 ): number | null {
   if (!inventory) return null;
   const detail = cookingDetails[recipe.name]?.slotItems;
@@ -551,13 +578,24 @@ export function estimateServings(
     }
     return levels;
   };
-  const slots = detail.map((candidates, index) =>
-    (resolveSlot(materials[index], candidates, limits.groups) ?? [...new Set(candidates)].map((id): SlotPick => ({ id })))
-      .filter((pick) => sumLevels(usable(pick)) > 0));
-  if (slots.some((slot) => slot.length === 0)) return 0;
+  const missing = new Set<SlotPick[]>();
+  const partial = isPartial(inventory) || inventory.unresolved?.length;
+  const slots = detail.map((candidates, index) => {
+    const picks = resolveSlot(materials[index], candidates, limits.groups)
+      ?? [...new Set(candidates)].map((id): SlotPick => ({ id }));
+    const available = picks.filter((pick) => sumLevels(usable(pick)) > 0);
+    if (partial && picks.some((pick) => !hasStockReading(inventory, pick, limits))) missing.add(available);
+    return available;
+  });
   let servings = cap;
-  for (const subset of subsetsOf(slots)) servings = Math.min(servings, Math.floor(pooledStock(subset, usable) / subset.length));
-  return servings;
+  for (const subset of subsetsOf(slots)) {
+    const incomplete = subset.some((slot) => missing.has(slot));
+    if (incomplete && bound === 'possible') continue;
+    const have = pooledStock(subset, usable);
+    if (have < subset.length && !incomplete) return 0;
+    servings = Math.min(servings, Math.floor(have / subset.length));
+  }
+  return servings === 0 && missing.size > 0 ? null : servings;
 }
 
 /** 托盘最多放几份食材：自由烹饪和「探索菜肴」页一样是 4 份（菜谱的格数上限） */

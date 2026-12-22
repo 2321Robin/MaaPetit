@@ -72,6 +72,7 @@ from typing import Any, NamedTuple, Protocol
 
 from maapetit.agent.cuisine_catalog import CuisineCatalog, load_catalog
 from maapetit.agent.ingredient_groups import IngredientGroup, IngredientGroupError
+from maapetit.agent.next.l3.cooking_slots import Survey
 from maapetit.agent.next.l3 import (
     INVENTORY_TABS,
     NO_RESERVE,
@@ -691,15 +692,21 @@ def _cook(stove: StoveMacros, settings: Settings, portions: int, progress: Calla
     total: dict[str, int] = {}
 
     def tracked(run: CookRun) -> None:
+        if not noted[0] and run.rounds == 1:
+            account.update_stock(run.surveys, stove.log)
         fresh = run.used[noted[0]:]
         noted[0] = len(run.used)
-        account.consume(fresh, stove.log)
+        taken = account.consume(fresh, stove.log)
         for use in fresh:
-            total[use.name] = total.get(use.name, 0) + use.units
+            if use.name in taken:
+                total[use.name] = total.get(use.name, 0) + use.units
         progress(run)
 
     try:
-        return cook(progress=tracked, slot_names=slot_names, track_use=True)
+        dish = cook(progress=tracked, slot_names=slot_names, track_use=True)
+        if not dish.rounds:
+            account.update_stock(dish.surveys, stove.log)
+        return dish
     finally:
         if total:
             stove.log("库存记录已扣掉这道菜用掉的：" + "、".join(f"{name} {units} 个" for name, units in total.items())
@@ -1339,6 +1346,44 @@ class Account:
                     if count > 0 and reserve.allows(stars, max_stars):
                         stock[Stack(rank, stars, name)] = count
         return stock
+
+    def update_stock(self, surveys: Mapping[str, Survey], log: Callable[[str], None]) -> None:
+        """Record the raw counts we actually read, before reserves and consumption."""
+        from maapetit.agent.cuisine_record import CuisineRecordError, merge_inventory_levels
+
+        if not surveys:
+            return
+        totals: dict[tuple[str, int], int] = {}
+        incomplete: set[tuple[str, int]] = set()
+        for name, survey in surveys.items():
+            for stars, rank, count in survey.stacks:
+                material = self._material(name, rank)
+                if material is None or (not stars and name in self._starred):
+                    continue  # an in-use badge can hide the star marks
+                key = material, stars
+                if count is None:
+                    incomplete.add(key)
+                else:
+                    totals[key] = totals.get(key, 0) + count
+        # Never replace a previous reading with a partial sum, in either scan order.
+        levels: dict[str, dict[int, int]] = {}
+        for (material, stars), count in totals.items():
+            if (material, stars) not in incomplete:
+                levels.setdefault(material, {})[stars] = count
+        if not levels:
+            return
+        try:
+            merge_inventory_levels(self.key(), levels)
+        except TaskStopped:
+            raise
+        except (CuisineRecordError, OSError, RuntimeError, ValueError) as error:
+            log(f"选料盘点未能写入库存记录：{error}")
+            return
+        log(f"已按选料盘点更新 {len(levels)} 种食材的库存。")
+
+    @cached_property
+    def _starred(self) -> frozenset[str]:
+        return Recipes.load().starred
 
     def consume(self, used: Sequence[Used], log: Callable[[str], None]) -> list[str]:
         """Take ``used`` off the inventory record (``cuisine_record.consume_inventory``). An

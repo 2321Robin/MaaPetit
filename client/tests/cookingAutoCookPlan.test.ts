@@ -13,6 +13,7 @@ import {
   AUTO_COOK_PLAN_KEY,
   autoCookParams,
   estimateServings,
+  hasStockReading,
   loadAutoCookPlan,
   plannable,
   roundsFor,
@@ -50,6 +51,58 @@ const recipe = (name: string) => CUISINE_RECIPES.find((entry) => entry.name === 
 const stock = (items: Record<string, number[]>) => ({ items, source: 'manual' as const, updated_at: null });
 
 describe('stock that was not read', () => {
+  it('only shows a zero for a star level actually read by the picker', () => {
+    const soup = recipe('时鱼汤');
+    const [id] = slotCandidates(soup)[0];
+    const read = { ...stock({ [id]: [0, 0, 0] }), coverage: 'partial' as const,
+      unread_levels: { [id]: [2, 3] } };
+    expect(hasStockReading(read, id)).toBe(false);
+    expect(hasStockReading(read, id, { maxStars: 1 })).toBe(true);
+    expect(reserveStock(read, id, undefined)?.levels.map((level) => level.level)).toEqual([1]);
+    expect(estimateServings(soup, read, {}, [id, id])).toBeNull();
+    expect(estimateServings(soup, read, { maxStars: 1 }, [id, id])).toBe(0);
+  });
+
+  it('uses group star limits for confirmed zero and counts shared partial stocks only once', () => {
+    const soup = recipe('时鱼汤');
+    const [id, other] = slotCandidates(soup)[0];
+    const read = { ...stock({ [id]: [4, 0, 0] }), coverage: 'partial' as const, unread_levels: { [id]: [2, 3] } };
+    const group = 'group:fish';
+    const limits = { groups: new Map([[group, [{ id, max_stars: 1 as const }]]]) };
+    expect(estimateServings(soup, read, limits, [group, group])).toBe(2);
+    expect(estimateServings(soup, read, limits, [group, group], 999, 'possible')).toBe(2);
+    expect(estimateServings(soup, read, limits, [group, [id, other]])).toBe(2);
+    expect(estimateServings(soup, read, limits, [group, [id, other]], 999, 'possible')).toBe(4);
+    read.items[id][0] = 0;
+    expect(estimateServings(soup, read, limits, [group, id])).toBe(0);
+    expect(estimateServings(soup, read, limits, [id, [id, other]])).toBeNull();
+  });
+
+  it('distinguishes an unscanned fish from a confirmed zero in a partial inventory', () => {
+    const soup = recipe('时鱼汤');
+    const [a, b] = slotCandidates(soup)[0];
+    const read = { ...stock({ [a]: [0, 0, 0] }), coverage: 'partial' as const };
+    expect(reserveStock(read, b, undefined)).toBeNull();
+    expect(reserveStock(read, a, undefined)?.usable).toBe(0);
+    expect(estimateServings(soup, read, {}, [b, b])).toBeNull();
+    expect(estimateServings(soup, read, {}, [a, b])).toBe(0);
+  });
+
+  it('distinguishes an absent item in a full scan from unread levels and carried counts', () => {
+    const [id] = slotCandidates(recipe('时鱼汤'))[0];
+    const full = stock({});
+    expect(hasStockReading(full, id)).toBe(true);
+    expect(reserveStock(full, id, undefined)?.levels.map(({ have }) => have)).toEqual([0, 0, 0]);
+    const missed = { ...full, unresolved: [{ material: id, stars: 1, count: null, rank: null }] };
+    expect(hasStockReading(missed, id)).toBe(false);
+    expect(reserveStock(missed, id, undefined)?.levels.map(({ level }) => level)).toEqual([2, 3]);
+    const partial = { ...stock({ [id]: [34, 0, 0] }), coverage: 'partial' as const,
+      carried: { [id]: [0, 10, 0] }, unread_levels: { [id]: [2, 3] } };
+    expect(reserveStock(partial, id, undefined)?.usable).toBe(34);
+    expect(hasStockReading(partial, id)).toBe(false);
+    expect(hasStockReading(partial, id, { maxStars: 1 })).toBe(true);
+  });
+
   it('estimates servings from the counts read only', () => {
     const soup = recipe('时鱼汤');
     const read = stock({ 41002: [2, 0, 0] });
