@@ -23,22 +23,25 @@ from maapetit.agent.fishing_stats import (
     is_multi_account_stats_enabled,
     load_today_fishing_record,
 )
-from maapetit.agent.game_view import DisplayProfile
-from maapetit.agent.glen_sell_plan import (
+from maapetit.agent.glenn_goods import (
+    deselect_slot as _deselect_slot,
+    is_supported_16x9_viewport as _is_supported_16x9_viewport,
+    safe_click as _safe_click,
+)
+from maapetit.agent.glenn_sell_plan import (
     SKIP_REASON_ZH,
-    GlenSellConfig,
-    GlenSellPlanner,
-    GlenSellSummary,
+    GlennSellConfig,
+    GlennSellPlanner,
+    GlennSellSummary,
     QuotaMode,
     SkipReason,
     SlotDecision,
     SlotObservation,
     is_aquatic_category,
 )
-from maapetit.agent.glen_sell_vision import (
+from maapetit.agent.glenn_sell_vision import (
     BUBBLE_SLIDER_MIN_XY,
     CREATURE_TAB_XY,
-    FORBIDDEN_SELL_BUTTON_ROI,
     GRID_SCROLL_XY,
     GridSlot,
     compute_grid_fingerprint,
@@ -47,7 +50,7 @@ from maapetit.agent.glen_sell_vision import (
     grid_frames_similar,
     inspect_detail_bubble,
     is_creature_tab_selected,
-    is_glen_sell_screen,
+    is_glenn_sell_screen,
     read_selected_quantity,
     read_tile_stack_count,
     slot_visual_signature,
@@ -65,7 +68,6 @@ SWIPE_END_Y = 240
 SWIPE_DURATION_MS = 450
 SWIPE_END_HOLD_MS = 120
 STAGNANT_SCROLL_LIMIT = 2
-MAX_DESELECT_RETRIES = 3
 MAX_ADJUST_ROUNDS = 25
 MAX_CLICKS_PER_ROUND = 7
 SLIDER_JUMP_MIN_DIFF = 10
@@ -78,25 +80,12 @@ SlotCategoryOutcome = Literal["aquatic", "non_aquatic", "unknown"]
 
 
 @dataclass(frozen=True)
-class GlenSellRunResult:
+class GlennSellRunResult:
     """Outcome of a single Glenn's Goods auto-selection run."""
 
     succeeded: bool
     stop_reason: str
-    summary: GlenSellSummary | None = None
-
-
-def _is_in_forbidden_sell_roi(x: int, y: int) -> bool:
-    fx, fy, fw, fh = FORBIDDEN_SELL_BUTTON_ROI
-    return fx <= x <= fx + fw and fy <= y <= fy + fh
-
-
-def _safe_click(runtime: Any, x: int, y: int, *, post_delay: float = 0.35) -> bool:
-    """Click `(x, y)` while hard-blocking any click inside the final sell confirmation button."""
-    ix, iy = int(x), int(y)
-    if _is_in_forbidden_sell_roi(ix, iy):
-        raise RuntimeError(f"安全拦截：禁止点击底部出售按钮区域 ({ix}, {iy})。")
-    return bool(runtime.click(ix, iy, post_delay=post_delay))
+    summary: GlennSellSummary | None = None
 
 
 def _row_signature(frame: Frame, row_slots: list[GridSlot]) -> F32Array:
@@ -108,18 +97,6 @@ def _row_signature(frame: Frame, row_slots: list[GridSlot]) -> F32Array:
 def _row_already_seen(row_sig: F32Array, seen_rows: list[F32Array]) -> bool:
     for prev in seen_rows:
         if prev.shape == row_sig.shape and float(np.mean(np.abs(row_sig - prev))) <= ROW_SIGNATURE_MAD_THRESHOLD:
-            return True
-    return False
-
-
-def _deselect_slot(runtime: Any, slot: GridSlot) -> bool:
-    """Fail-closed helper: click the top-right orange `-` cancel button and verify deselection."""
-    for _ in range(MAX_DESELECT_RETRIES):
-        if runtime.stopped:
-            return False
-        _safe_click(runtime, slot.cancel_btn_xy[0], slot.cancel_btn_xy[1], post_delay=0.28)
-        frame = runtime.capture()
-        if not detect_tile_selected(frame, slot.cx, slot.cy):
             return True
     return False
 
@@ -256,17 +233,6 @@ def _scroll_grid_page(runtime: Any, prev_frame: Frame) -> tuple[Frame, bool]:
     return (latest_frame, False)
 
 
-def _is_supported_16x9_viewport(runtime: Any) -> tuple[bool, DisplayProfile | None]:
-    """Return `(is_16x9, detected_profile)` for the runtime's latest captured viewport."""
-    viewport = getattr(runtime, "viewport", None)
-    if viewport is None:
-        return (True, None)
-    profile = getattr(viewport, "detected_profile", None)
-    if not isinstance(profile, DisplayProfile):
-        return (True, None)
-    return (profile == DisplayProfile.WINDOWED, profile)
-
-
 def _detect_account_key_with_retry(
     runtime: Any,
     frame: Frame,
@@ -274,7 +240,7 @@ def _detect_account_key_with_retry(
     root: Path | None = None,
     max_attempts: int = UID_DETECT_MAX_ATTEMPTS,
 ) -> tuple[str | None, Frame]:
-    """Detect bottom-right UID on the Glen sell screen with light retries for light-beige contrast."""
+    """Detect bottom-right UID on the Glenn sell screen with light retries for light-beige contrast."""
     latest_frame = frame
     attempts = max(1, int(max_attempts))
     for attempt in range(attempts):
@@ -306,7 +272,7 @@ def _process_single_slot(
     runtime: Any,
     frame: Frame,
     slot: GridSlot,
-    planner: GlenSellPlanner,
+    planner: GlennSellPlanner,
 ) -> tuple[Frame, SlotCategoryOutcome, bool]:
     """Inspect one grid slot and either leave it verified-selected or fail-closed deselected.
 
@@ -430,17 +396,17 @@ def _process_single_slot(
     return (runtime.capture(), category_outcome, False)
 
 
-def run_glen_auto_select_daily_fish(
+def run_glenn_auto_select_daily_fish(
     runtime: Any,
     params: dict[str, Any] | None = None,
     *,
     root: Path | None = None,
-) -> GlenSellRunResult:
+) -> GlennSellRunResult:
     """Execute the Glenn's Goods fish auto-selection loop (never clicks sell)."""
-    config = GlenSellConfig.from_params(params)
+    config = GlennSellConfig.from_params(params)
     frame = runtime.capture()
     if runtime.stopped:
-        return GlenSellRunResult(False, "manual_stop")
+        return GlennSellRunResult(False, "manual_stop")
 
     is_16x9, detected_profile = _is_supported_16x9_viewport(runtime)
     if not is_16x9:
@@ -448,13 +414,13 @@ def run_glen_auto_select_daily_fish(
             f"格连自动勾选当前仅支持 16:9 画面比例（检测到 {detected_profile}），为避免坐标偏移误点已安全退出。",
             detail=False,
         )
-        return GlenSellRunResult(False, "unsupported_display_profile")
+        return GlennSellRunResult(False, "unsupported_display_profile")
 
-    if not is_glen_sell_screen(runtime, frame):
+    if not is_glenn_sell_screen(runtime, frame):
         runtime.log(
             "未检测到格连商店出售界面（需左上角「格连商店」与左下角「买东西」），请先打开格连商店出售页。"
         )
-        return GlenSellRunResult(False, "not_glen_sell_screen")
+        return GlennSellRunResult(False, "not_glenn_sell_screen")
 
     if config.quota_mode == QuotaMode.ALL_SPECIES:
         record = TodayFishingRecord(
@@ -471,7 +437,7 @@ def run_glen_auto_select_daily_fish(
         if is_multi_account_stats_enabled(root):
             account_key, frame = _detect_account_key_with_retry(runtime, frame, root=root)
             if runtime.stopped:
-                return GlenSellRunResult(False, "manual_stop")
+                return GlennSellRunResult(False, "manual_stop")
             if account_key is None:
                 runtime.log(
                     "提示：已开启多账号钓鱼统计，但在格连商店出售页重试识别右下角账号 UID 失败（可能受浅色背景干扰），"
@@ -483,18 +449,18 @@ def run_glen_auto_select_daily_fish(
             runtime.log(
                 f"今日（{record.day_key}）暂无可出售的非焕彩钓获记录，格连自动勾选已安全退出。"
             )
-            return GlenSellRunResult(
+            return GlennSellRunResult(
                 True,
                 "no_today_records",
-                summary=GlenSellPlanner(record, config).summary(),
+                summary=GlennSellPlanner(record, config).summary(),
             )
 
     tab_frame = _ensure_creature_tab(runtime, frame)
     if tab_frame is None:
-        return GlenSellRunResult(False, "creature_tab_unavailable")
+        return GlennSellRunResult(False, "creature_tab_unavailable")
     frame = tab_frame
 
-    planner = GlenSellPlanner(record, config)
+    planner = GlennSellPlanner(record, config)
     if config.quota_mode == QuotaMode.ALL_SPECIES:
         runtime.log(
             f"开始格连自动勾选（全部鱼种清仓模式，不依赖今日钓获记录，每格至少留存 {config.effective_reserve_count} 条，绝不自动点击出售）。"
@@ -575,7 +541,7 @@ def run_glen_auto_select_daily_fish(
         stop_reason = "completed"
         succeeded = True
     runtime.log(summary.format_zh())
-    return GlenSellRunResult(
+    return GlennSellRunResult(
         succeeded=succeeded,
         stop_reason=stop_reason,
         summary=summary,
@@ -583,13 +549,13 @@ def run_glen_auto_select_daily_fish(
 
 
 @agent_action("maapetit.glen_auto_select_daily_fish")
-class GlenAutoSelectDailyFishAction(CustomAction):
+class GlennAutoSelectDailyFishAction(CustomAction):
     """Auto-select today's caught fish in Glenn's Goods without clicking the final sell button."""
 
     def run(self, context, argv):
         params = parse_custom_param(getattr(argv, "custom_action_param", None), "格连自动勾选当日钓获鱼参数")
         runtime = Runtime(context, allow_background=False)
-        result = run_glen_auto_select_daily_fish(runtime, params)
+        result = run_glenn_auto_select_daily_fish(runtime, params)
         record_task_metrics(
             selected_slots=result.summary.selected_slots if result.summary else 0,
             selected_total_qty=result.summary.selected_total_qty if result.summary else 0,

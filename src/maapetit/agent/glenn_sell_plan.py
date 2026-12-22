@@ -65,7 +65,7 @@ SKIP_REASON_ZH: dict[SkipReason, str] = {
 
 
 @dataclass(frozen=True)
-class GlenSellConfig:
+class GlennSellConfig:
     """User-configurable options for Glenn's Goods daily fish auto-selection."""
 
     quota_mode: QuotaMode = QuotaMode.TODAY_QUOTA
@@ -92,7 +92,7 @@ class GlenSellConfig:
         return self.reserve_count
 
     @classmethod
-    def from_params(cls, params: dict[str, object] | None) -> GlenSellConfig:
+    def from_params(cls, params: dict[str, object] | None) -> GlennSellConfig:
         raw = params if isinstance(params, dict) else {}
         mode_raw = str(raw.get("quota_mode") or QuotaMode.TODAY_QUOTA.value).strip().lower()
         if mode_raw == QuotaMode.UNLIMITED.value:
@@ -177,7 +177,7 @@ class SlotObservation:
 
 @dataclass(frozen=True)
 class SlotDecision:
-    """Deterministic action returned by `GlenSellPlanner.evaluate`."""
+    """Deterministic action returned by `GlennSellPlanner.evaluate`."""
 
     action: Literal["SELECT", "SKIP"]
     target_qty: int = 0
@@ -188,7 +188,7 @@ class SlotDecision:
 
 
 @dataclass(frozen=True)
-class GlenSellSummary:
+class GlennSellSummary:
     """Aggregated execution statistics for structured logging and verification."""
 
     day_key: str
@@ -229,7 +229,7 @@ class GlenSellSummary:
         return " | ".join(parts)
 
 
-class GlenSellPlanner:
+class GlennSellPlanner:
     """Stateful quota & reservation planner for a single Glenn's Goods selection run.
 
     `evaluate()` is pure (does not mutate quota) so the caller can first adjust the UI
@@ -241,10 +241,10 @@ class GlenSellPlanner:
     def __init__(
         self,
         record: TodayFishingRecord,
-        config: GlenSellConfig | None = None,
+        config: GlennSellConfig | None = None,
     ) -> None:
         self.record = record
-        self.config = config if config is not None else GlenSellConfig()
+        self.config = config if config is not None else GlennSellConfig()
         self.initial_quota: dict[str, int] = {}
         for raw_name, qty in record.sellable_fish():
             canon = canonicalize_known_fish(raw_name) or raw_name.strip()
@@ -389,8 +389,8 @@ class GlenSellPlanner:
             self.record_skip(decision.reason)
         return decision
 
-    def summary(self) -> GlenSellSummary:
-        return GlenSellSummary(
+    def summary(self) -> GlennSellSummary:
+        return GlennSellSummary(
             day_key=self.record.day_key,
             account_key=self.record.account_key,
             quota_mode=self.config.quota_mode,

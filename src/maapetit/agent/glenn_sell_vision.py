@@ -23,7 +23,7 @@ import numpy as np
 from maapetit.agent import video_annotations
 
 from maapetit.agent.fishing_vision import is_radiant_catch_text
-from maapetit.agent.glen_sell_plan import canonicalize_known_fish
+from maapetit.agent.glenn_sell_plan import canonicalize_known_fish
 from maapetit.agent.img_types import F32Array, Frame
 from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.vision import read_image
@@ -72,7 +72,7 @@ BUBBLE_SLIDER_MIN_XY = (658, 480)
 # Safety reference only: MVP hard-locks against ever clicking inside this region.
 FORBIDDEN_SELL_BUTTON_ROI = (620, 625, 250, 90)
 
-SHOP_HEADER_KEYWORDS = ("格连商店", "格連商店", "glen")
+SHOP_HEADER_KEYWORDS = ("格连商店", "格連商店", "glenn")
 BUY_BUTTON_KEYWORDS = ("买东西", "買東西", "buy")
 NON_SELL_SWITCH_KEYWORDS = ("卖东西", "賣東西")
 SELL_BUTTON_KEYWORDS = ("选择出售物品", "選擇出售物品", "出售物品", "sell item", "select item")
@@ -80,7 +80,7 @@ CREATURE_TAB_KEYWORDS = ("生物", "creature", "critter")
 UNDONATED_BADGE_KEYWORDS = ("未捐赠", "未捐贈", "undonated", "not donated")
 
 _PANEL_BEIGE_BGR = np.array([207.0, 224.0, 232.0], dtype=np.float32)
-_WARN_TEMPLATE_REL_PATH = Path("resource/image/glen_sell_undonated_warn.png")
+_WARN_TEMPLATE_REL_PATH = Path("resource/image/glenn_sell_undonated_warn.png")
 _WARN_TEMPLATE_THRESHOLD = 0.72
 _INT_RE = re.compile(r"\d+")
 _CM_OR_PRICE_RE = re.compile(r"(?:cm|mm|kg|合计|合計|详情|詳情)", re.IGNORECASE)
@@ -226,7 +226,9 @@ def detect_grid_slots(
     warn_template: Frame | None = None,
 ) -> list[GridSlot]:
     """Detect all visible circular inventory slots in the 4-column right-hand grid."""
-    gx, gy, gw, gh = _clamp_roi(frame, GRID_REGION_ROI)
+    extra = max(0, frame.shape[0] - 720)
+    gx, gy, gw, gh = GRID_REGION_ROI
+    gx, gy, gw, gh = _clamp_roi(frame, (gx, gy, gw, gh + extra))
     roi = frame[gy : gy + gh, gx : gx + gw].astype(np.float32)
     non_beige = (np.linalg.norm(roi - _PANEL_BEIGE_BGR, axis=2) > 22.0).astype(np.float32)
     resp = cv2.filter2D(non_beige, cv2.CV_32F, _tile_disk_kernel(), borderType=cv2.BORDER_CONSTANT)
@@ -239,7 +241,7 @@ def detect_grid_slots(
     )
     kept: list[tuple[float, int, int]] = []
     for score, cx, cy in candidates:
-        if not (55 <= cy <= 615 and 895 <= cx <= 1175):
+        if not (55 <= cy <= 615 + extra and 895 <= cx <= 1175):
             continue
         if any(abs(cx - kx) < 42 and abs(cy - ky) < 42 for _, kx, ky in kept):
             continue
@@ -482,19 +484,13 @@ def _extract_only_rec_candidates(detail: object) -> list[tuple[str, float]]:
     return out
 
 
-def _run_only_rec_int(
-    context: object,
-    image: Frame,
-    *,
-    roi: tuple[int, int, int, int] | None = None,
-    min_score: float = 0.25,
-) -> tuple[int | None, float]:
-    """Run MaaFramework `OCR` with `only_rec=True` and return `(parsed_int, best_score)`."""
+def recognize_line(context: object, image: Frame) -> list[tuple[str, float]]:
+    """Recognize an already cropped line without running text detection."""
     run_recognition = getattr(context, "run_recognition", None)
     if not callable(run_recognition):
-        return (None, 0.0)
+        return []
     h, w = image.shape[:2]
-    roi_list = [int(v) for v in roi] if roi is not None else [0, 0, int(w), int(h)]
+    roi_list = [0, 0, int(w), int(h)]
     override = {
         "MaaPetit_Daily_OCR": {
             "recognition": "OCR",
@@ -508,9 +504,23 @@ def _run_only_rec_int(
     except TaskStopped:
         raise
     except Exception:
-        return (None, 0.0)
+        return []
 
-    candidates = _extract_only_rec_candidates(detail)
+    return _extract_only_rec_candidates(detail)
+
+
+def read_number(
+    context: object,
+    image: Frame,
+    *,
+    roi: tuple[int, int, int, int] | None = None,
+    min_score: float = 0.25,
+) -> tuple[int | None, float]:
+    """Run MaaFramework `OCR` with `only_rec=True` and return `(parsed_int, best_score)`."""
+    # The agent transmits the entire image to Maa even for only_rec with an ROI.
+    if roi is not None:
+        image = np.ascontiguousarray(_crop(image, roi))
+    candidates = recognize_line(context, image)
     best_val: int | None = None
     best_score = 0.0
     for text, score in candidates:
@@ -564,7 +574,7 @@ def parse_positive_int_from_texts(texts: Iterable[str]) -> int | None:
     return None
 
 
-def is_glen_sell_screen(runtime: _OcrRuntime, frame: Frame) -> bool:
+def is_glenn_sell_screen(runtime: _OcrRuntime, frame: Frame) -> bool:
     """Verify the game is on Glenn's Goods sell screen (works for both 0-selected and N-selected states).
 
     Requires:
@@ -628,8 +638,8 @@ def read_selected_quantity(
         context = getattr(runtime, "context", None)
         if context is not None and callable(getattr(context, "run_recognition", None)):
             preprocessed = _render_qty_bubble_for_only_rec(frame, bubble_box)
-            val_pre, score_pre = _run_only_rec_int(context, preprocessed)
-            val_raw, score_raw = _run_only_rec_int(context, frame, roi=inner_roi)
+            val_pre, score_pre = read_number(context, preprocessed)
+            val_raw, score_raw = read_number(context, frame, roi=inner_roi)
             if val_pre is not None and val_raw is not None:
                 return val_pre if (val_pre == val_raw or score_pre >= score_raw) else val_raw
             if val_pre is not None:

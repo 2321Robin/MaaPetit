@@ -180,3 +180,15 @@ When the cooking record keeps no handbook collection yet (**Sync Collection** wa
 When exploring ends (also when it is stopped or fails), the workbench reads the cooking record again, so the recipes show what was explored, and dishes the record now has as learned (for a Free cooking dish, collected in the handbook) leave the explore list.
 
 The list is saved on this computer apart from the Auto-Cook plan.
+
+## Deciding what to keep after cooking
+
+On Windows, open **Cooking → Dish sales**. Open the sell screen at Glenn's Goods with nothing selected. Click **Scan dishes** and keep the game in front. The scan filters to Food and temporarily selects items to read details. It clears these selections before scrolling to the next page.
+
+Each row represents one stack. Expand it to adjust quantities at each price. Non-dishes and unverified stacks are skipped. For example, if two servings each restore 70 Strength and sell for 31 and 53 Dough, a threshold of 2 keeps the cheaper serving.
+
+- **Strength / Dough** keeps servings at or above the threshold, using the unrounded ratio.
+- **Reserve** counts protected and manually retained servings first, then keeps the highest ratios until the target is met. Whole servings can put you over the target.
+- Protect buffs or perfect dishes, or edit sale quantities per price. Edits override the policy until reset.
+
+**Select for sale** rechecks the target stacks and selects individual servings. Review the selection and confirm the sale yourself. The tool never sells or eats anything. Check for remaining selections after a stop or error. Rescan after changing accounts, inventory or sort order.
