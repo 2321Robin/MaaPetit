@@ -3156,6 +3156,7 @@ export default {
       capped: "These counts exceed the limit and were capped at 99 each. {{names}}",
       stock: 'Keep the buds or flowering plants listed above in game storage. The assistant checks the entire layout first. If any color is short, it shows how many more you need and places no flowers.',
       sizeLimit: 'The current layout is {{rows}}×{{cols}}. Automatic placement supports up to {{limit}}×{{limit}}. Reduce both dimensions to {{limit}} or fewer cells.',
+      trimmed: 'Empty outer rows and columns have been trimmed from the {{originalRows}}×{{originalCols}} layout. The assistant will center the {{rows}}×{{cols}} layout. Leave one tile of clear grass on each side.',
       autoLocate: 'Find a clear {{rows}}×{{cols}} area in the game and center it on screen. After starting, switch back to the game and release the mouse. The assistant sets the view to level 10, zooms all the way out with the mouse wheel, then holds the right mouse button and drags down for an overhead view. It checks only the four corners before placing flowers. It places flowers on green squares, skips red squares and continues. If the outline is unclear, it stops. Placed flowers stay in place.',
       desktop: 'Requires the Windows desktop app and Simplified Chinese game UI.',
       starting: 'Connecting. Switch to the game window.',
