@@ -3,6 +3,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { FlowerPlacementPanel } from '@/components/FlowerPlacementPanel';
 import { FlowerWorkbenchModal } from '@/components/FlowerWorkbenchModal';
+import { dispatchWorkbenchProgressReload } from '@/hooks/useSaveWorkbenchProgress';
 import i18n from '@/i18n';
 import { FLOWER_INVENTORY_KEY } from '@/utils/flowerBoard';
 import { getFlowerIconName, summarizeFlowerLayout, TRIAL_RECIPES } from '@/utils/flowerHybrid';
@@ -298,7 +299,7 @@ it('submits the visible grid with reserves and keeps a scan from starting during
   expect(button('placement.check')!.matches(':disabled')).toBe(false);
 });
 
-it.each(['dye', 'hidden'])('merges a delayed scan once into the latest inventory (%s)', async path => {
+it.each(['dye', 'hidden', 'silent', 'notified'])('merges a delayed scan once into the latest inventory (%s)', async path => {
   const values = new Map([[FLOWER_INVENTORY_KEY, JSON.stringify({ 'winter_adonis:orange': 3 })]]);
   const setItem = vi.fn((key: string, value: string) => { values.set(key, value); });
   vi.stubGlobal('localStorage', { getItem: (key: string) => values.get(key) ?? null, setItem });
@@ -319,16 +320,37 @@ it.each(['dye', 'hidden'])('merges a delayed scan once into the latest inventory
   act(() => card.elements('button').find(el => el.getAttribute('data-flower-stock') !== null)!.click());
   const input = card.elements('input').find(el => el.getAttribute('data-flower-stock-input') !== null)!;
   act(() => { input.input('7'); input.dispatchEvent(new WorkbenchEvent('keydown', 'Enter')); });
-  if (path === 'hidden') await render(false);
-  else act(() => button('dye.title')!.click());
+  if (path === 'dye') act(() => button('dye.title')!.click());
+  else await render(false);
   expect(button('placement.stop')).toBeUndefined();
+  const changed = path === 'silent' || path === 'notified';
+  const ownedKey = 'maapetit-flower-owned-v1';
+  const note = { reserve: 2, planted: 0, picked: 0, reminder: 0, zero: true };
+  if (changed) {
+    values.set(FLOWER_INVENTORY_KEY, JSON.stringify({ 'moon_rose:mauve': 9 }));
+    values.set(LEDGER_KEY, JSON.stringify({ 'winter_adonis:orange': note }));
+    values.set(ownedKey, JSON.stringify(['moon_rose:mauve', 'winter_adonis:cream']));
+    if (path === 'notified') act(() => {
+      for (const key of [FLOWER_INVENTORY_KEY, LEDGER_KEY, ownedKey]) dispatchWorkbenchProgressReload(key);
+    });
+  }
   setItem.mockClear();
   await act(async () => finish());
-  if (path === 'hidden') {
+  if (path !== 'dye') {
     expect(setItem).not.toHaveBeenCalled();
     await render(true);
+    await render(false);
+    await render(true);
   }
-  expect(JSON.parse(values.get(FLOWER_INVENTORY_KEY)!)).toEqual({ 'winter_adonis:orange': 8, 'moon_rose:mauve': 7 });
+  expect(JSON.parse(values.get(FLOWER_INVENTORY_KEY)!)).toEqual({
+    'winter_adonis:orange': 8, 'moon_rose:mauve': changed ? 9 : 7,
+  });
+  if (changed) {
+    expect(JSON.parse(values.get(LEDGER_KEY)!)).toEqual({ 'winter_adonis:orange': { ...note, zero: false } });
+    expect(JSON.parse(values.get(ownedKey)!)).toEqual(expect.arrayContaining([
+      'moon_rose:mauve', 'winter_adonis:cream', 'winter_adonis:orange',
+    ]));
+  }
   act(() => button('tabRecipes')!.click());
   expect(host.invoke).toHaveBeenCalledWith('read_local_file', { filename: 'config/flower_scan.json' });
   expect(setItem.mock.calls.filter(([key]) => key === FLOWER_INVENTORY_KEY)).toHaveLength(1);
