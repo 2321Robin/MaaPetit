@@ -150,6 +150,46 @@ describe('workbench detail navigation', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('only reopens the same flower page target on a new jump', async () => {
+    const page = (open: boolean, jumpSeq: number) => render(React.createElement(FlowerWorkbenchModal, {
+      open, onClose, variant: 'page', jumpSeq, initialTarget: { family: 'lily', color: 'white', openDetail: true },
+    }));
+    const detail = () => dom.document.body.elements('div').find(el => el.getAttribute('role') === 'dialog');
+    const search = () => dom.document.body.elements('input').find(el =>
+      el.getAttribute('placeholder') === i18n.t('flowerWorkbench.searchPlaceholder'))!;
+
+    await page(true, 1);
+    expect(detail()?.textContent).toContain('白百合');
+    await escape();
+    await React.act(async () => search().input('月季'));
+    await page(false, 1);
+    await page(true, 1);
+    expect(detail()).toBeUndefined();
+    expect(search().value).toBe('月季');
+    await page(true, 2);
+    expect(detail()?.textContent).toContain('白百合');
+    expect(search().value).toBe('');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('leaves flower detail before navigating back from a stacked modal', async () => {
+    const navigationBack = vi.fn();
+    const modal = (open: boolean) => render(React.createElement(FlowerWorkbenchModal, {
+      open, onClose, navigationBack, initialTarget: { family: 'lily', color: 'white', openDetail: true },
+    }));
+    await modal(true);
+    expectBackCount(1);
+    await escape();
+    expectBackCount(0);
+    expect(navigationBack).not.toHaveBeenCalled();
+    await modal(false);
+    await modal(true);
+    expectBackCount(0);
+    await escape();
+    expect(navigationBack).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['creature', () => React.createElement(CreatureWorkbenchModal, { open: true, onClose, variant: 'page' }), ['grid', 'list', 'creatureAlbum']],
     ['starsea', () => React.createElement(StarseaWorkbenchModal, { open: true, onClose, variant: 'page' }), ['map', 'grid', 'list']],
