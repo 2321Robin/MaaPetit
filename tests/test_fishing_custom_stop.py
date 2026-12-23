@@ -989,6 +989,25 @@ class CoastalFishingCustomStopTests(unittest.TestCase):
         # Patrol idle scheduled trigger restores top-down pitch (startup + patrol trigger).
         self.assertGreaterEqual(len(pitch_calls), 2)
 
+    def test_coastal_idle_orders_run_before_due_footprints(self):
+        from maapetit.agent.claim_assist import HudFootprintsClaimResult
+        events = []
+        def claim(*_args, **_kwargs):
+            events.append("footprints")
+            return HudFootprintsClaimResult(triggered=False)
+        with (
+            patch.object(cf_mod, "CollectionAssistVision", return_value=SimpleNamespace(ready=True)),
+            patch.object(cf_mod, "is_scheduled_footprints_claim_due", return_value=True),
+            patch.object(cf_mod, "maybe_claim_hud_footprints", side_effect=claim),
+            patch.object(cf_mod.star_orders, "pending", side_effect=lambda: "order" not in events),
+            patch.object(cf_mod.star_orders, "check", side_effect=lambda *_: events.append("order") or True),
+        ):
+            self._run_coastal({"max_catches": 1, "auto_claim_footprints": True,
+                               "auto_claim_footprints_mode": "periodic"},
+                              clock=_FakeClock(), outcomes=["caught"])
+        # One setup check before patrol, then both actions become due together.
+        self.assertEqual(events[:3], ["footprints", "order", "footprints"])
+
     def test_periodic_footprints_mode_wired_into_coastal_startup_and_patrol_idle(self):
         import sys
         from maapetit.agent.action import coastal_fishing as cf_mod

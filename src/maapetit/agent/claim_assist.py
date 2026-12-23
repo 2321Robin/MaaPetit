@@ -2526,6 +2526,7 @@ class HudFootprintsClaimState:
     periodic_failure_count: int = 0
     periodic_retry_until: float = 0.0
     periodic_done_slot: tuple[str, str] | None = None
+    resume_realtime_after_order: bool = False
 
     @classmethod
     def from_params(cls, params: Mapping[str, object]) -> HudFootprintsClaimState:
@@ -2661,7 +2662,7 @@ def is_scheduled_footprints_claim_due(
     account_key: str | None = None,
     state_root: Path | None = None,
 ) -> bool:
-    """Fast patrol-loop check: return True only when a scheduled or periodic Footprints claim should execute now."""
+    """Check timed claims and resume a realtime check deferred for a star order."""
     if state.is_periodic_mode:
         return _is_periodic_footprints_claim_due(
             state,
@@ -2671,7 +2672,7 @@ def is_scheduled_footprints_claim_due(
             state_root=state_root,
         )
     if not state.is_scheduled_mode:
-        return False
+        return state.resume_realtime_after_order
     cur_dt = server_now(server_now_fn())
     day_key = server_day_key(cur_dt)
     _sync_scheduled_day_state(state, day_key)
@@ -2917,6 +2918,18 @@ def maybe_claim_hud_footprints(
     """
     if runtime.stopped or vision is None or not vision.ready or frame is None:
         return HudFootprintsClaimResult(triggered=False, reason="not_ready")
+
+    # Both fishing tasks also call this helper at startup and immediately
+    # after a catch. Defer before badge detection, retries or slot accounting.
+    from maapetit.agent import star_orders
+
+    if star_orders.precedes_footprints():
+        if state.is_periodic_mode:
+            _ensure_periodic_first_due_at(state, server_now(server_now_fn()))
+        elif not state.is_scheduled_mode:
+            state.resume_realtime_after_order = True
+        return HudFootprintsClaimResult(triggered=False, reason="order_pending")
+    state.resume_realtime_after_order = False
 
     if state.is_periodic_mode:
         cur_dt = server_now(server_now_fn())

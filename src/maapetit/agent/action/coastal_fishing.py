@@ -1206,6 +1206,21 @@ class CoastalFishingAction(CustomAction):
                                     frame = runtime.capture()
                         continue
 
+                if (not patrol_only and not contour_pier_active and not pier_seen_ticks
+                        and star_orders.pending() and is_idle_hud(fishing_vision, frame)):
+                    _sync_sprint(frame, now, want=False)
+                    _stop_walking()
+                    adapter.release()
+                    if star_orders.check(runtime, lambda img: is_idle_hud(fishing_vision, img), _footprints_account_key()):
+                        pitch_to_top_down(runtime, adapter, _COASTAL_MODE_CONFIG, steps=3, dy_step=160)
+                        prev_motion_frame = None
+                        place_history.clear()
+                        place_warned = False
+                        last_loop_at = task_time.monotonic()
+                        last_pitch_keep_at = last_loop_at
+                        stall_grace_until = last_loop_at + 2.5
+                    continue
+
                 # 4.5 Scheduled daily Footprints batch claim at a safe patrol idle boundary
                 #     (never interrupts active casting/reeling or pier bypass).
                 if (
@@ -1232,6 +1247,9 @@ class CoastalFishingAction(CustomAction):
                     )
                     if runtime.stopped:
                         return False
+                    if fp_res.reason == "order_pending" and not pier_seen_ticks and is_idle_hud(fishing_vision, frame):
+                        runtime.sleep(0.2)
+                        continue
                     if fp_res.triggered:
                         pitch_to_top_down(runtime, adapter, _COASTAL_MODE_CONFIG, steps=3, dy_step=160)
                         prev_motion_frame = None
@@ -1241,21 +1259,6 @@ class CoastalFishingAction(CustomAction):
                         last_pitch_keep_at = last_loop_at
                         stall_grace_until = last_loop_at + 2.5
                         continue
-
-                if (not patrol_only and not contour_pier_active and not pier_seen_ticks
-                        and star_orders.pending() and is_idle_hud(fishing_vision, frame)):
-                    _sync_sprint(frame, now, want=False)
-                    _stop_walking()
-                    adapter.release()
-                    if star_orders.check(runtime, lambda img: is_idle_hud(fishing_vision, img), _footprints_account_key()):
-                        pitch_to_top_down(runtime, adapter, _COASTAL_MODE_CONFIG, steps=3, dy_step=160)
-                        prev_motion_frame = None
-                        place_history.clear()
-                        place_warned = False
-                        last_loop_at = task_time.monotonic()
-                        last_pitch_keep_at = last_loop_at
-                        stall_grace_until = last_loop_at + 2.5
-                    continue
 
                 # 5. Non-blocking periodic downward pitch keep-down (never stops walking or loops on bright surf foam).
                 if now - last_pitch_keep_at >= 6.0:
