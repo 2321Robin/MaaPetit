@@ -7,6 +7,8 @@ import chromeBundle from './chrome/vi-VN';
 export default {
   tileArt: {
     title: "Thiết kế gạch",
+    admin: "Không thể kéo thả tệp ở chế độ quản trị viên",
+    invalidSide: "Độ dài cạnh của khung vẽ không hợp lệ.",
   },
   ...chromeBundle,
   sorting: {
