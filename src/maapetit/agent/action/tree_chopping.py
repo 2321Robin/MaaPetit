@@ -54,7 +54,7 @@ from maapetit.agent.network_recovery import (
     NetworkStopped,
 )
 from maapetit.agent.registration import agent_action
-from maapetit.agent.tree_chopping_vision import (
+from maapetit.agent.tree_chopping.vision import (
     CANOPY_OCCLUSION_MIN_RATIO,
     CARDINAL_DIRS,
     CardinalViewVisibility,
@@ -1607,8 +1607,8 @@ def run_tree_chopping_loop(
 ) -> TreeChoppingResult:
     """Run one auto tree-chopping route; a manual stop always ends as `stopped`, never as success.
 
-    `route_style`: `"line"` follows the 绿茵场 white line on 耕种土路 (`tree_chopping_line_route`; with
-    `line_walk="side"` sideways, every tree on the `tree_side` side: `tree_chopping_side`), `"tiles"` the colored
+    `route_style`: `"line"` follows the 绿茵场 white line on 耕种土路 (`action/tree_chopping_line_route.py`; with
+    `line_walk="side"` sideways, every tree on the `tree_side` side: `action/tree_chopping_side.py`), `"tiles"` the colored
     road tiles (`tile_preset`).
 
     Stopping can also surface inside a step as an ordinary-looking outcome (an eat cut short reads as
@@ -2515,7 +2515,7 @@ class TreeChoppingAction(CustomAction):
         chop_hold_s = _parse_chop_hold_s(params.get("chop_hold_s"))
         line_kwargs: dict[str, Any] = {}
         if route_style == ROUTE_STYLE_LINE:
-            from maapetit.agent.tree_chopping_line import parse_sun_hours
+            from maapetit.agent.tree_chopping.line import parse_sun_hours
 
             line_walk = "side" if str(params.get("line_walk") or "").strip().lower() == "side" else "forward"
             sunrise, sunset, sun_ok = parse_sun_hours(params.get("sunrise"), params.get("sunset"))

@@ -38,7 +38,7 @@ from maapetit.agent.network_recovery import (
     NetworkRecovered,
     NetworkStopped,
 )
-from maapetit.agent.tree_chopping_line import (
+from maapetit.agent.tree_chopping.line import (
     GAME_DEFAULT_SUNRISE_H,
     GAME_DEFAULT_SUNSET_H,
     LineRouteView,
@@ -51,7 +51,7 @@ from maapetit.agent.tree_chopping_line import (
     set_line_segmenter,
     set_tile_segmenter,
 )
-from maapetit.agent.tree_chopping_vision import (
+from maapetit.agent.tree_chopping.vision import (
     PLAYER_TILE_CENTER_XY,
     ForwardChopTile,
     TreeChoppingVision,
@@ -484,7 +484,7 @@ def run_line_route(
         if tile_segmenter is not None:
             ai_tile_seg = tile_segmenter
         else:
-            from maapetit.agent.chop_tile_ai import get_chop_tile_segmenter
+            from maapetit.agent.tree_chopping.tile_ai import get_chop_tile_segmenter
 
             ai_tile_seg = get_chop_tile_segmenter()
         if ai_tile_seg is None:

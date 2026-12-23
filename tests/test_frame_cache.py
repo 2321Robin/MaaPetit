@@ -7,8 +7,8 @@ import pytest
 
 from maapetit.agent.frame_cache import FrameCache
 from maapetit.agent.task_control import TaskStopped
-from maapetit.agent.tree_chopping_line import segment_line_route, set_line_segmenter, set_tile_segmenter
-from maapetit.agent.tree_chopping_vision import segment_tiles_and_canopy
+from maapetit.agent.tree_chopping.line import segment_line_route, set_line_segmenter, set_tile_segmenter
+from maapetit.agent.tree_chopping.vision import segment_tiles_and_canopy
 
 
 def test_frame_cache_matches_full_content_and_context() -> None:

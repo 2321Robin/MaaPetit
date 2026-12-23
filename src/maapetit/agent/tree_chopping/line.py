@@ -27,7 +27,7 @@ from maapetit.agent import video_annotations
 from maapetit.agent.frame_cache import FrameCache, freeze_masks
 from maapetit.agent.img_types import Frame, MaskBool
 
-from .tree_chopping_vision import (
+from .vision import (
     GRID_STEP_X,
     GRID_STEP_Y,
     PLAYER_TILE_CENTER_XY,

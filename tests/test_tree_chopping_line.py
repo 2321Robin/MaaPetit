@@ -12,7 +12,7 @@ from maapetit.agent.action.tree_chopping import TreeChoppingResult, run_tree_cho
 from maapetit.agent.daily.exploration import Exploration, PickupDetector, PickupHit
 from datetime import datetime, timedelta, timezone
 
-from maapetit.agent.tree_chopping_line import (
+from maapetit.agent.tree_chopping.line import (
     SOIL_BROWN_V_MAX,
     TASK_DAY_S,
     TASK_DAY_V_MIN,
@@ -28,7 +28,7 @@ from maapetit.agent.tree_chopping_line import (
     set_line_light,
     sun_level,
 )
-from maapetit.agent.tree_chopping_vision import PLAYER_TILE_CENTER_XY, TreeChoppingVision
+from maapetit.agent.tree_chopping.vision import PLAYER_TILE_CENTER_XY, TreeChoppingVision
 
 from .test_tree_chopping import (
     _VirtualTileWorld,
@@ -153,7 +153,7 @@ class LineRouteVisionTests(unittest.TestCase):
                 self.assertEqual(found, [("east", 100, 0), ("west", -100, -75)])
 
     def test_a_tile_mostly_under_a_crown_still_reads_beside_the_line_as_a_piece(self) -> None:
-        from maapetit.agent.tree_chopping_line import TASK_MIN_AREA_PX
+        from maapetit.agent.tree_chopping.line import TASK_MIN_AREA_PX
 
         cells = {**_straight(), (-1, -3): "chop"}
         crown = tuple(int(c) for c in cv2.cvtColor(np.uint8([[[60, 160, 60]]]), cv2.COLOR_HSV2BGR)[0, 0])
@@ -172,7 +172,7 @@ class LineRouteVisionTests(unittest.TestCase):
                 self.assertAlmostEqual(piece[0].dx, whole[0].dx, delta=40.0)
 
     def test_the_leg_through_the_feet_beats_a_longer_one_two_tiles_aside(self) -> None:
-        from maapetit.agent.tree_chopping_line import _fit_leg
+        from maapetit.agent.tree_chopping.line import _fit_leg
 
         # 12-14 11:20: the own leg half hidden by the sprite and a crown, a long line past the crown 137 px
         # aside; the far one won and the corner was read the wrong way round.
@@ -690,7 +690,7 @@ class LineRouteLoopTests(unittest.TestCase):
         # Live 12-12 17:24: a crown hid the line one step ahead; every step forward lost it, every step back
         # found it, and the run rocked there until stopped by hand. Here every other look finds no line.
         import maapetit.agent.action.tree_chopping_line_route as route_mod
-        from maapetit.agent.tree_chopping_line import LineRouteView
+        from maapetit.agent.tree_chopping.line import LineRouteView
 
         real = route_mod.observe_line_route
         calls = [0]
@@ -914,8 +914,8 @@ class CornerTrackingTests(unittest.TestCase):
 
     @staticmethod
     def _view(tiles=(), branches=(), ahead=300.0, rail=640.0):
-        from maapetit.agent.tree_chopping_line import LineRouteView
-        from maapetit.agent.tree_chopping_vision import ForwardChopTile
+        from maapetit.agent.tree_chopping.line import LineRouteView
+        from maapetit.agent.tree_chopping.vision import ForwardChopTile
 
         tile_objs = tuple(
             ForwardChopTile((rail + dx, 450.0 + dy), dx, dy, "east", 3000, int(rail + dx - 40), int(rail + dx + 40))
@@ -925,7 +925,7 @@ class CornerTrackingTests(unittest.TestCase):
 
     def test_a_tile_cut_off_at_the_bottom_edge_never_measures_travel(self) -> None:
         from maapetit.agent.action.tree_chopping_line_route import _landmark_progress
-        from maapetit.agent.tree_chopping_line import LineBranch
+        from maapetit.agent.tree_chopping.line import LineBranch
 
         before = self._view(tiles=[(130, 72)], branches=[LineBranch("east", -292, 88)], ahead=296)
         after = self._view(tiles=[(121, -83), (133, 248)], branches=[LineBranch("east", -204, 88)], ahead=208)
@@ -933,7 +933,7 @@ class CornerTrackingTests(unittest.TestCase):
 
     def test_a_corner_still_in_view_is_kept_after_a_misjudged_step(self) -> None:
         from maapetit.agent.action.tree_chopping_line_route import _track_corner
-        from maapetit.agent.tree_chopping_line import LineBranch
+        from maapetit.agent.tree_chopping.line import LineBranch
 
         predicted = LineBranch("east", -292 + 176, 88)
         seen = self._view(branches=[LineBranch("east", -204, 88)], ahead=208)
@@ -1006,7 +1006,7 @@ class AiLineDetectorOptionTests(unittest.TestCase):
 
     def test_ai_line_segmenter_isolated_from_cv_cache_and_resets_cleanly(self) -> None:
         from maapetit.agent.inland_ai import InlandSegResult
-        from maapetit.agent.tree_chopping_line import (
+        from maapetit.agent.tree_chopping.line import (
             observe_line_route,
             segment_line_route,
             set_line_segmenter,
@@ -1066,7 +1066,7 @@ class AiLineDetectorOptionTests(unittest.TestCase):
     def test_run_line_route_ai_mode_records_telemetry_and_fallback(self) -> None:
         from types import SimpleNamespace
         from unittest.mock import patch
-        from maapetit.agent import tree_chopping_line as tcl
+        from maapetit.agent.tree_chopping import line as tcl
         from maapetit.agent.action.tree_chopping_line_route import run_line_route
         from maapetit.agent.inland_ai import InlandSegResult
         from maapetit.agent.telemetry import telemetry_scope
@@ -1090,7 +1090,7 @@ class AiLineDetectorOptionTests(unittest.TestCase):
                     soil_px=0,
                 )
 
-        from maapetit.agent.chop_tile_ai import ChopTileSegResult
+        from maapetit.agent.tree_chopping.tile_ai import ChopTileSegResult
 
         class _FakeEmptyTileSeg:
             backend = "onnxruntime"
@@ -1126,7 +1126,7 @@ class AiLineDetectorOptionTests(unittest.TestCase):
             telemetry_scope() as metrics2,
             patch("maapetit.agent.action.tree_chopping_line_route.ensure_axe_equipped", return_value=True),
             patch("maapetit.agent.inland_ai.get_inland_segmenter", return_value=None),
-            patch("maapetit.agent.chop_tile_ai.get_chop_tile_segmenter", return_value=None),
+            patch("maapetit.agent.tree_chopping.tile_ai.get_chop_tile_segmenter", return_value=None),
         ):
             run_line_route(
                 world2,
@@ -1144,9 +1144,9 @@ class AiLineDetectorOptionTests(unittest.TestCase):
         self.assertIsNone(tcl._ai_tile_segmenter)
 
     def test_ai_tile_segmenter_cache_hud_dusk_partial_and_fallback(self) -> None:
-        from maapetit.agent.chop_tile_ai import ChopTileSegResult
+        from maapetit.agent.tree_chopping.tile_ai import ChopTileSegResult
         from maapetit.agent.inland_ai import InlandSegResult
-        from maapetit.agent.tree_chopping_line import (
+        from maapetit.agent.tree_chopping.line import (
             LineLight,
             observe_line_route,
             set_line_light,
@@ -1230,8 +1230,8 @@ class AiLineDetectorOptionTests(unittest.TestCase):
 class PartialTileTrustTests(unittest.TestCase):
     def test_a_tile_piece_needs_a_second_sight_before_it_can_start_a_chop(self) -> None:
         from maapetit.agent.action.tree_chopping_line_route import _SeenTile, _track_seen_tiles, _trusted_tiles
-        from maapetit.agent.tree_chopping_line import TASK_MIN_AREA_PX
-        from maapetit.agent.tree_chopping_vision import ForwardChopTile
+        from maapetit.agent.tree_chopping.line import TASK_MIN_AREA_PX
+        from maapetit.agent.tree_chopping.vision import ForwardChopTile
 
         def tile(dy: float, area: int) -> ForwardChopTile:
             return ForwardChopTile((OX - 90.0, OY + dy), -90.0, dy, "west", area, OX - 120, OX - 60)
@@ -1253,8 +1253,8 @@ class PartialTileTrustTests(unittest.TestCase):
             _rotate_seen_tiles,
             _trusted_tiles,
         )
-        from maapetit.agent.tree_chopping_line import TASK_AI_TRUST_AREA_PX
-        from maapetit.agent.tree_chopping_vision import ForwardChopTile
+        from maapetit.agent.tree_chopping.line import TASK_AI_TRUST_AREA_PX
+        from maapetit.agent.tree_chopping.vision import ForwardChopTile
 
         medium = ForwardChopTile((OX - 90.0, OY - 10.0), -90.0, -10.0, "west", TASK_AI_TRUST_AREA_PX, OX - 115, OX - 65)
         self.assertEqual(_trusted_tiles([medium], [], trust_min_area_px=TASK_AI_TRUST_AREA_PX), [medium])
@@ -1276,7 +1276,7 @@ class PartialTileTrustTests(unittest.TestCase):
 
 class RecallAndNavigationOptimizationTests(unittest.TestCase):
     def test_hysteresis_tile_mask_grows_soft_edges_and_rejects_unseeded_noise(self) -> None:
-        from maapetit.agent.chop_tile_ai import (
+        from maapetit.agent.tree_chopping.tile_ai import (
             DEFAULT_CHOP_TILE_GROW_THR,
             DEFAULT_CHOP_TILE_THR,
             _hysteresis_tile_mask,
@@ -1294,9 +1294,9 @@ class RecallAndNavigationOptimizationTests(unittest.TestCase):
         self.assertEqual(int(np.count_nonzero(mask[65:85, 65:85])), 0)
 
     def test_ai_partial_tile_smaller_corner_and_oversized_split(self) -> None:
-        from maapetit.agent.chop_tile_ai import ChopTileSegResult
+        from maapetit.agent.tree_chopping.tile_ai import ChopTileSegResult
         from maapetit.agent.inland_ai import InlandSegResult
-        from maapetit.agent.tree_chopping_line import (
+        from maapetit.agent.tree_chopping.line import (
             observe_line_route,
             set_line_segmenter,
             set_tile_segmenter,
@@ -1364,7 +1364,7 @@ class RecallAndNavigationOptimizationTests(unittest.TestCase):
 
     def test_startup_recovers_off_line_start_and_resume_ahead(self) -> None:
         from maapetit.agent.navigation.line_route import LineRouteNavigator, start_quarter_turns
-        from maapetit.agent.tree_chopping_line import LineRouteView
+        from maapetit.agent.tree_chopping.line import LineRouteView
 
         # Standing on the line right under a crown where line resumes ahead -> k_start = 0.
         under_crown = LineRouteView(float(OX), 0.0, 0.0, 0.0, (), False, True, 2000, resume_ahead_px=150.0)
@@ -1416,8 +1416,8 @@ class RecallAndNavigationOptimizationTests(unittest.TestCase):
         # When a small partial tile (< trust_min_area) is hidden until the player reaches its row (hits == 1),
         # `run_line_route` must confirm it in place on the next capture instead of walking past and skipping it.
         import maapetit.agent.action.tree_chopping_line_route as route_mod
-        from maapetit.agent.tree_chopping_line import LineRouteView
-        from maapetit.agent.tree_chopping_vision import ForwardChopTile
+        from maapetit.agent.tree_chopping.line import LineRouteView
+        from maapetit.agent.tree_chopping.vision import ForwardChopTile
 
         cells = {**_straight(5), (-1, -1): "chop"}
         world = _line_world(cells, {(-1, -1): (-2, -1)}, start_xy=(0.0, -1.0))
@@ -1462,8 +1462,8 @@ class RecallAndNavigationOptimizationTests(unittest.TestCase):
             _hidden_ready_tile,
             _track_seen_tiles,
         )
-        from maapetit.agent.tree_chopping_line import LineRouteView
-        from maapetit.agent.tree_chopping_vision import ForwardChopTile
+        from maapetit.agent.tree_chopping.line import LineRouteView
+        from maapetit.agent.tree_chopping.vision import ForwardChopTile
 
         # A real east tile seen twice on approach is now occluded right at its final miss budget (misses=3).
         # Simultaneously a one-frame west speck appears at feet and triggers in-place confirmation.
@@ -1501,7 +1501,7 @@ class RecallAndNavigationOptimizationTests(unittest.TestCase):
 
     def test_navigator_init_respects_monkeypatched_single_arg_observer(self) -> None:
         import maapetit.agent.navigation.line_route as lr
-        from maapetit.agent.tree_chopping_line import LineRouteView
+        from maapetit.agent.tree_chopping.line import LineRouteView
 
         calls: list[int] = []
         dummy_view = LineRouteView(float(OX), 0.0, 200.0, 200.0, (), False, False, 3000)
@@ -1576,7 +1576,7 @@ class RecallAndNavigationOptimizationTests(unittest.TestCase):
 
     def test_startup_near_branch_turn_recenter_and_passes_yaw_calibration(self) -> None:
         import maapetit.agent.navigation.line_route as lr
-        from maapetit.agent.tree_chopping_line import LineBranch, LineRouteView
+        from maapetit.agent.tree_chopping.line import LineBranch, LineRouteView
 
         class _StubRuntime:
             def __init__(self) -> None:
@@ -1638,7 +1638,7 @@ class RecallAndNavigationOptimizationTests(unittest.TestCase):
     def test_select_behind_revealed_tile_guards(self) -> None:
         from maapetit.agent.action import tree_chopping as tc
         from maapetit.agent.action.tree_chopping_line_route import _select_behind_revealed_tile
-        from maapetit.agent.tree_chopping_vision import ForwardChopTile
+        from maapetit.agent.tree_chopping.vision import ForwardChopTile
 
         def _tile(side: str, dy: float, area: int = 2400) -> ForwardChopTile:
             dx = -95.0 if side == "west" else 95.0
@@ -1705,7 +1705,7 @@ class RecallAndNavigationOptimizationTests(unittest.TestCase):
         # and only reveal behind the player (`130 <= dy <= 250`). The loop must back up (`S`), chop both sides of
         # a twin row plus the next row, remember all chopped tiles past `dy = +250`, and finish without looping.
         import maapetit.agent.action.tree_chopping_line_route as route_mod
-        from maapetit.agent.tree_chopping_line import LineRouteView
+        from maapetit.agent.tree_chopping.line import LineRouteView
 
         cells = {
             **_straight(12),
