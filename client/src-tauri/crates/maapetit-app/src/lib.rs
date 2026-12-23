@@ -539,6 +539,7 @@ mod tests {
 }
 
 mod automatic_targets;
+pub mod fertilizer;
 mod no_catch;
 mod delivery;
 mod delivery_history;
