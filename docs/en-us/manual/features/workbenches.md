@@ -15,7 +15,9 @@ Open **Crop & Compost Workbench** from the Quick Assist card (or click the **Tod
 - **Formations & Radiant Kings**:
   - Covers all **17 crops** and **68 Radiant King mutations** (4 variants per crop, including **17 rare material variants**).
   - Visualizes the 4 core planting formations: `Giant (Monoculture)`, `Alien (Mixed + Anti-Pest)`, `2x2 Dream King` (unlocked at Lv. 6), and `Radiant King Inducer` (unlocked at Lv. 12).
-  - Simulates the 6 adjacent `3x3` surrounding color tags (up to 8 neighbor tiles), shows each variant's share within the Radiant pool, and tracks the 5-step **Normal Dream King Streak** pity counter (`0` to `4` consecutive normal Dream Kings, reaching a guaranteed `100%` Radiant King on the 5th). Clicking any flower inducer chip opens its breeding tree in the Flower Hybrid Workbench.
+  - Simulate six color tags across the eight neighboring tiles. Click a flower to open its breeding tree in the Flower Hybrid Workbench.
+  - **Radiant pity** has five tiers based on consecutive normal Dream Kings. After four in a row, the next King is guaranteed to be Radiant. Variant weights still determine which one you get. Failed attempts do not count.
+  - **Share Within Radiant Pool** gives the chance of a variant once a King is Radiant. **Chance the next King is this variant** multiplies that share by the current Radiant chance. For example, a 30% share and a 10% Radiant chance give a 3% chance that the next King is this variant. Both figures exclude the chance of forming a King in the first place.
 - **Compost N-P-K**:
   - Calculates hidden Nitrogen (`N >= 8` for Superior), Phosphorus (`P >= 6` for Fast-Grow), and Potassium (`K >= 2` required) thresholds alongside total quantity points across all **12 planting levels** (`Lv. 1` to `Lv. 12`).
   - Offers one-click **Low-Cost Fertilizer Presets** that stay within the single-batch `50`-item input cap (such as zero-rare normal crop + weed combos, resin low-count fills, or withered-seedling blends) and shows the item count, actual yield, fermentation time, and overflow points.

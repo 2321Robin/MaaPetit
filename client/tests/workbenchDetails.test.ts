@@ -422,6 +422,26 @@ describe('crop workbench navigation', () => {
     expect(syncDialog()).toBeUndefined();
   });
 
+  it('distinguishes the Radiant pool share from the chance given a King as pity changes', async () => {
+    await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'radiant' }));
+    await click(button(/^小麦单日/));
+    await click(buttons().filter(b => text(b) === i18n.t('cropWorkbench.simulateInduce'))[1]);
+    expect(button('芝粉果王小麦').getAttribute('aria-pressed')).toBe('true');
+    const expectRow = (label: string, value: string) => {
+      const secondVariant = dom.document.body.elements('span').filter(span => text(span) === label)[1];
+      expect(secondVariant, label).toBeDefined();
+      expect((secondVariant.parentNode as WorkbenchElement).elements('span').map(text)).toEqual([label, value]);
+    };
+    const share = i18n.t('cropWorkbench.radiantShareLabel');
+    const givenKing = i18n.t('cropWorkbench.variantGivenKing');
+    expectRow(share, '50.0%');
+    expectRow(givenKing, '5.0%');
+    const streak = i18n.t('cropWorkbench.pityStreak', { count: 2 });
+    await click(buttons().find(b => b.getAttribute('aria-label')?.startsWith(streak))!);
+    expectRow(share, '50.0%');
+    expectRow(givenKing, '25.0%');
+  });
+
   it('keeps the selected variant, formation and simulated colors when remounting the radiant tab', async () => {
     await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'radiant' }));
     await click(button(/^小麦单日/));

@@ -280,6 +280,15 @@
           }
         },
         {
+          "slug": "develop/crop-planning-data",
+          "file": "develop/crop-planning-data.md",
+          "title": { "zh-cn": "种植规划数据与待核实规则", "en-us": "Crop Planning Data and Open Questions" },
+          "description": {
+            "zh-cn": "社区共享的作物数据、库存快照、成熟与重试日切、三项暂估概率、样本校准和焕彩保底。",
+            "en-us": "Crop data shared with the community, inventory snapshots, maturity and retry dates, provisional rates, sample calibration and Radiant pity."
+          }
+        },
+        {
           "slug": "develop/rhythm-audio",
           "file": "develop/rhythm-audio.md",
           "title": { "zh-cn": "节奏挑战音频识别", "en-us": "Rhythm Challenge Audio Recognition" },
