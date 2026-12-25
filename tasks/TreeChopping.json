@@ -115,8 +115,8 @@
           "label": "$option.TreeChopping_Route.case.simple",
           "option": [
             "TreeChopping_SimpleWalk",
-            "TreeChopping_ChopHold",
-            "TreeChopping_AutoPickup",
+            "TreeChopping_SimpleChopHold",
+            "TreeChopping_SimpleAutoPickup",
             "TreeChopping_SimpleRounds",
             "TreeChopping_AutoEat"
           ],
@@ -613,8 +613,8 @@
         {
           "name": "walk_s",
           "label": "$option.TreeChopping_SimpleWalk.input.label",
-          "default": "2.0",
-          "placeholder": "2.0",
+          "default": "1.2",
+          "placeholder": "1.2",
           "verify": "^\\s*(0\\.[1-9][0-9]?|[1-8](\\.[0-9]{1,2})?)\\s*$",
           "pattern_msg": "$option.TreeChopping_SimpleWalk.pattern_msg"
         }
@@ -626,6 +626,58 @@
           }
         }
       }
+    },
+    "TreeChopping_SimpleChopHold": {
+      "type": "input",
+      "label": "$option.TreeChopping_SimpleChopHold.label",
+      "description": "$option.TreeChopping_SimpleChopHold.description",
+      "inputs": [
+        {
+          "name": "seconds",
+          "label": "$option.TreeChopping_SimpleChopHold.input.seconds.label",
+          "default": "1.5",
+          "placeholder": "1.5",
+          "verify": "^\\s*([1-9](\\.[0-9]{1,2})?|1[0-4](\\.[0-9]{1,2})?|15(\\.0{1,2})?)\\s*$",
+          "pattern_msg": "$option.TreeChopping_SimpleChopHold.pattern_msg"
+        }
+      ],
+      "pipeline_override": {
+        "MaaPetit_TreeChopping": {
+          "custom_action_param": {
+            "chop_hold_s": "{seconds}"
+          }
+        }
+      }
+    },
+    "TreeChopping_SimpleAutoPickup": {
+      "type": "switch",
+      "label": "$option.TreeChopping_SimpleAutoPickup.label",
+      "description": "$option.TreeChopping_SimpleAutoPickup.description",
+      "default_case": "No",
+      "cases": [
+        {
+          "name": "Yes",
+          "label": "$option.common.on",
+          "pipeline_override": {
+            "MaaPetit_TreeChopping": {
+              "custom_action_param": {
+                "auto_pickup": true
+              }
+            }
+          }
+        },
+        {
+          "name": "No",
+          "label": "$option.common.off",
+          "pipeline_override": {
+            "MaaPetit_TreeChopping": {
+              "custom_action_param": {
+                "auto_pickup": false
+              }
+            }
+          }
+        }
+      ]
     },
     "TreeChopping_SimpleRounds": {
       "type": "input",

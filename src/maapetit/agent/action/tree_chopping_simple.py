@@ -1,10 +1,12 @@
 """简单循环砍树：按住前进 → 按住挥斧 → （按住拾取），不识别路面、不控制视角。
 
 给已经摆好一排树、只想让角色按固定节奏「走一段、砍一轮」的玩家：站位和镜头由玩家
-自己负责，任务只循环执行三步。体力检查有两个时机：每轮开始查一次 lingering 零体力；
-挥斧长按期间每 0.35 秒查一次「没有力气…」提示，一出现立即松开、强制进食、再补按
-剩余时长（与应用内 `_hold_chop` 相同的恢复语义）。快捷栏没有食物或连吃几次仍读不出
-恢复时安全停止。路线不设终点，靠停止按钮 / F11 结束，或把「循环轮数」设成有限值。
+自己负责，任务只循环执行三步。首轮不前进——开始时角色就在玩家摆好的位置，原地开砍；
+从第二轮起每轮先前进再挥斧。自动拾取默认关闭，开启后每轮挥斧结束按住拾取键片刻。
+体力检查有两个时机：每轮开始查一次 lingering 零体力；挥斧长按期间每 0.35 秒查一次
+「没有力气…」提示，一出现立即松开、强制进食、再补按剩余时长（与应用内 `_hold_chop`
+相同的恢复语义）。快捷栏没有食物或连吃几次仍读不出恢复时安全停止。路线不设终点，
+靠停止按钮 / F11 结束，或把「循环轮数」设成有限值。
 """
 from __future__ import annotations
 
@@ -19,7 +21,6 @@ from maapetit.agent.stamina import FoodVision
 from maapetit.agent.tree_chopping.vision import TreeChoppingVision, ensure_axe_equipped
 from .tree_chopping import (
     CHOP_HOLD_POLL_S,
-    DEFAULT_CHOP_HOLD_S,
     SWING_S,
     TreeChoppingResult,
     _has_low_stamina_signal,
@@ -31,9 +32,10 @@ from .tree_chopping_controls import (
 )
 
 
-DEFAULT_WALK_S: float = 2.0
+DEFAULT_WALK_S: float = 1.2
 MIN_WALK_S: float = 0.1
 MAX_WALK_S: float = 8.0  # ForegroundInput.wait 单次上限 8 秒，长按内部分段不触线
+DEFAULT_SIMPLE_CHOP_HOLD_S: float = 1.5
 DEFAULT_MAX_ROUNDS: int = 0  # 0 = 无限循环，直到手动停止
 HOLD_CHUNK_S: float = 0.5  # 前进/拾取的分段长按：保持按住的同时保持停止响应
 
@@ -144,7 +146,7 @@ def run_simple(
     record_task_metrics(route_style="simple")
 
     walk_s = _parse_walk_s(params.get("walk_s"))
-    chop_hold_s = max(1.0, min(15.0, float(params.get("chop_hold_s") or DEFAULT_CHOP_HOLD_S)))
+    chop_hold_s = max(1.0, min(15.0, float(params.get("chop_hold_s") or DEFAULT_SIMPLE_CHOP_HOLD_S)))
     pickup_s = max(0.0, float(pickup_hold_s or 0.0))
     auto_eat = bool(params.get("auto_eat", True))
     max_rounds = _parse_max_rounds(params.get("max_rounds"))
@@ -157,9 +159,10 @@ def run_simple(
         horizontal_scale_fn=lambda: runtime.capture_horizontal_scale,
     )
 
+    pickup_note = f" → 拾取 {pickup_s:.1f}s" if pickup_s > 0.0 else "（不拾取）"
     runtime.log(
-        f"简单循环：前进 {walk_s:.1f}s → {chop_plan_zh(3, 1.7, chop_hold_s)} → 拾取 {pickup_s:.1f}s，"
-        f"{'无限循环（停止按钮 / F11 结束）' if max_rounds == 0 else f'共 {max_rounds} 轮'}。"
+        f"简单循环：首轮原地开砍，之后每轮 前进 {walk_s:.1f}s → {chop_plan_zh(3, 1.7, chop_hold_s)}"
+        f"{pickup_note}，{'无限循环（停止按钮 / F11 结束）' if max_rounds == 0 else f'共 {max_rounds} 轮'}。"
     )
 
     frame = runtime.capture()
@@ -177,6 +180,7 @@ def run_simple(
         record_task_metrics(route_style="simple", stop_reason=result.stop_reason, eats=eaten_total)
         return result.succeeded
 
+    first_round = True  # 首轮不前进：开始时角色已在玩家摆好的位置，原地开砍
     while max_rounds == 0 or rounds < max_rounds:
         if runtime.stopped:
             break
@@ -193,7 +197,10 @@ def run_simple(
         eaten_total += eaten
         if not ok:
             return _stop_on_stamina()
-        _hold_action(runtime, adapter, "forward", walk_s)
+        if first_round:
+            first_round = False
+        else:
+            _hold_action(runtime, adapter, "forward", walk_s)
         outcome, eaten = _hold_attack(
             runtime,
             adapter,

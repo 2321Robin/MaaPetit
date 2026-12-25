@@ -2555,5 +2555,71 @@ class TreeChoppingSafetyTests(unittest.TestCase):
         self.assertEqual(tc._end_peek_sides(grid, view, vis, skip_side="east"), [])
 
 
+def test_simple_loop_first_round_skips_forward_and_uses_new_defaults() -> None:
+    """首轮原地开砍：两轮里只有第二轮有 forward；默认 1.2s 前进 / 1.5s 挥斧；拾取默认关。"""
+    from maapetit.agent.action import tree_chopping_simple as simple
+
+    holds: list[tuple[str, float]] = []
+    chops: list[float] = []
+    logs: list[str] = []
+
+    def _fake_hold(runtime, adapter, name, total_s) -> None:
+        holds.append((name, total_s))
+
+    def _fake_attack(runtime, adapter, vision, food_vision, dialogue_detector, *, total_s, auto_eat):
+        chops.append(total_s)
+        return (None, 0)
+
+    def _fake_ensure_stamina(runtime, adapter, vision, food_vision, frame, **kwargs):
+        return (True, 0, frame)
+
+    class _Adapter:
+        @contextlib.contextmanager
+        def pressed(self, name):  # noqa: ARG002 - 语义键名仅用于记录
+            yield
+
+        def wait(self, seconds, restore=False) -> None:
+            del seconds, restore
+
+    fake_runtime = SimpleNamespace(
+        log=lambda msg, *args, **kwargs: logs.append(msg),
+        stopped=False,
+        capture=lambda: None,
+        _foreground_input=lambda: _Adapter(),
+    )
+    patchers = [
+        patch.object(simple, "_hold_action", side_effect=_fake_hold),
+        patch.object(simple, "_hold_attack", side_effect=_fake_attack),
+        patch.object(simple, "_ensure_stamina", side_effect=_fake_ensure_stamina),
+        patch.object(simple, "_ensure_walk_mode", return_value=None),
+        patch.object(simple, "ensure_axe_equipped", return_value=True),
+        patch.object(simple, "TreeChoppingVision", return_value=SimpleNamespace()),
+        patch.object(simple, "FoodVision", return_value=SimpleNamespace()),
+        patch.object(simple, "DialogueDetector", return_value=SimpleNamespace()),
+        patch.object(simple, "display_profile", return_value=None),
+    ]
+    with contextlib.ExitStack() as stack:
+        for p in patchers:
+            stack.enter_context(p)
+        # 默认参数 + 两轮：首轮不前进，第二轮前进 1.2s，每轮挥斧 1.5s，不拾取。
+        assert simple.run_simple(fake_runtime, SimpleNamespace(), {"max_rounds": "2"}, auto_pickup=False, pickup_hold_s=None)
+        first_run_holds, first_run_chops, first_run_logs = list(holds), list(chops), list(logs)
+        holds.clear()
+        chops.clear()
+        logs.clear()
+        # 开拾取的单轮：首轮依旧不前进，挥斧后按住拾取键。
+        assert simple.run_simple(fake_runtime, SimpleNamespace(), {"max_rounds": "1"}, auto_pickup=True, pickup_hold_s=1.0)
+
+    # 第一趟（默认两轮，关拾取）：只有第二轮有 forward，全程无拾取键。
+    assert [total for name, total in first_run_holds if name == "forward"] == [1.2]
+    assert first_run_chops == [1.5, 1.5]
+    assert not [h for h in first_run_holds if h[0] == "interact"]
+    assert any("首轮原地开砍" in msg for msg in first_run_logs)
+    assert any("不拾取" in msg for msg in first_run_logs)
+    # 第二趟（单轮，开拾取）：首轮不前进，挥斧后按住拾取键 1.0s。
+    assert holds == [("interact", 1.0)]
+    assert chops == [1.5]
+
+
 if __name__ == "__main__":
     unittest.main()
