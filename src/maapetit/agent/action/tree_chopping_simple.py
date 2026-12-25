@@ -16,7 +16,7 @@ from maapetit.agent.game_view import display_profile
 from maapetit.agent.img_types import Frame
 from maapetit.agent.navigation.controller import ForegroundInput
 from maapetit.agent.stamina import FoodVision
-from maapetit.agent.tree_chopping_vision import TreeChoppingVision, ensure_axe_equipped
+from maapetit.agent.tree_chopping.vision import TreeChoppingVision, ensure_axe_equipped
 from .tree_chopping import (
     CHOP_HOLD_POLL_S,
     DEFAULT_CHOP_HOLD_S,
